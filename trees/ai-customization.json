@@ -1,0 +1,420 @@
+{
+  "id": "ai-customization",
+  "title": "Choose how to customize model behavior",
+  "category": "ai",
+  "summary": "Prompt engineering, long-context stuffing, retrieval-augmented generation, fine-tuning, distillation or a combination, based on what the base model is missing.",
+  "intro": "Use this tree when a base model does not yet meet the requirement and someone proposes RAG or fine-tuning. It starts from the nature of the gap: missing knowledge, wrong behavior or format, or cost and latency. Have an evaluation set ready before you start, because every branch depends on measuring whether the change helped.",
+  "assumptions": [
+    "A hosted model from the Foundry model catalog is already chosen. Model choice is covered by the model selection tree.",
+    "RAG means retrieval-augmented generation: fetching relevant content at request time and placing it in the prompt.",
+    "Fine-tuning availability differs by model family and region. Check the current list before committing."
+  ],
+  "start": "q_gap",
+  "nodes": {
+    "q_gap": {
+      "type": "question",
+      "text": "What is the main gap between the base model's output and what you need?",
+      "help": "Knowledge gaps show up as wrong or missing facts about your domain. Behavior gaps show up as the wrong tone, structure or task approach even when the facts are in the prompt.",
+      "options": [
+        { "label": "It lacks our knowledge or current data", "next": "q_volume" },
+        { "label": "Wrong behavior, style or output format", "next": "q_prompt_tried" },
+        { "label": "Quality is fine, cost or latency is not", "next": "q_quality_ok" },
+        { "label": "Not sure yet", "next": "r_prompt_eval" }
+      ]
+    },
+    "q_volume": {
+      "type": "question",
+      "text": "How much knowledge does the model need to draw on?",
+      "help": "Compare the total size of the material with the model's context window, leaving room for instructions, history and the answer.",
+      "options": [
+        { "label": "A small set that fits in the context window", "next": "q_static_small" },
+        { "label": "A large or growing corpus", "next": "q_structured" }
+      ]
+    },
+    "q_static_small": {
+      "type": "question",
+      "text": "Is that small set stable and the same for most requests?",
+      "help": "A stable shared prefix benefits from prompt caching. Content that differs per user or changes often does not.",
+      "options": [
+        { "label": "Yes, stable and shared", "next": "r_long_context" },
+        { "label": "No, it varies by user or changes often", "next": "q_structured" }
+      ]
+    },
+    "q_structured": {
+      "type": "question",
+      "text": "What form is the knowledge in?",
+      "options": [
+        { "label": "Documents and unstructured text", "next": "q_acl" },
+        { "label": "Tables, metrics or records in databases", "next": "r_structured_grounding" },
+        { "label": "A mix across several sources", "next": "r_agentic_retrieval" }
+      ]
+    },
+    "q_acl": {
+      "type": "question",
+      "text": "Must answers respect per-user or per-tenant access to the source documents?",
+      "help": "If two users asking the same question should see different sources, the answer is yes.",
+      "options": [
+        { "label": "Yes", "next": "r_rag_trimmed" },
+        { "label": "No, all users may see all content", "next": "q_multistep" }
+      ]
+    },
+    "q_multistep": {
+      "type": "question",
+      "text": "Do typical questions need several lookups or reasoning across sources to answer?",
+      "help": "Examples: comparisons, questions that combine several documents, or questions where the first search result determines the next search.",
+      "options": [
+        { "label": "Yes, often", "next": "r_agentic_retrieval" },
+        { "label": "No, mostly single lookups", "next": "r_rag_classic" }
+      ]
+    },
+    "q_prompt_tried": {
+      "type": "question",
+      "text": "Have prompt engineering, few-shot examples and structured outputs been tried and measured?",
+      "options": [
+        { "label": "No, or not measured", "next": "r_prompt_eval" },
+        { "label": "Yes, and it is still not good enough", "next": "q_examples" }
+      ]
+    },
+    "q_examples": {
+      "type": "question",
+      "text": "Do you have at least hundreds of high-quality examples of the desired input and output?",
+      "help": "Examples must be representative, reviewed and legally usable for training. Production logs often need cleaning first.",
+      "options": [
+        { "label": "Yes", "next": "q_knowledge_too" },
+        { "label": "No", "next": "r_collect_examples" }
+      ]
+    },
+    "q_knowledge_too": {
+      "type": "question",
+      "text": "Does the task also depend on facts that change or that differ per user?",
+      "options": [
+        { "label": "Yes", "next": "r_ft_plus_rag" },
+        { "label": "No, it is mostly style, format or a narrow skill", "next": "r_finetune" }
+      ]
+    },
+    "q_quality_ok": {
+      "type": "question",
+      "text": "Does a smaller, cheaper model already reach acceptable quality on your evaluation set?",
+      "options": [
+        { "label": "Yes, or not tested yet", "next": "r_optimise_calls" },
+        { "label": "No, only the large model is good enough", "next": "q_traffic" }
+      ]
+    },
+    "q_traffic": {
+      "type": "question",
+      "text": "Is the task narrow, stable and high volume?",
+      "help": "Distillation pays back only when the task stays the same long enough and volume is high enough to cover training, hosting and re-training at each model retirement.",
+      "options": [
+        { "label": "Yes", "next": "r_distill" },
+        { "label": "No", "next": "r_optimise_calls" }
+      ]
+    },
+    "r_prompt_eval": {
+      "type": "result",
+      "title": "Prompt engineering with an evaluation set",
+      "summary": "Start with instructions, few-shot examples and structured outputs on the base model, measured against an evaluation set. It is the cheapest change and tells you what the real gap is.",
+      "why": [
+        "The gap is not yet characterized, so any heavier investment would be a guess",
+        "Prompt changes deploy in minutes and need no training data or extra infrastructure",
+        "The evaluation set you build here is needed for every other option"
+      ],
+      "tradeoffs": [
+        "Longer prompts cost input tokens on every call",
+        "Prompts are tuned to a model version and need re-testing at each model upgrade"
+      ],
+      "watch": [
+        "Version prompts and evaluate them in the delivery pipeline like code",
+        "Keep the stable part of the prompt first so that prompt caching can apply",
+        "If failures are missing facts, return to this tree and take the knowledge branch"
+      ],
+      "alternatives": [
+        { "name": "RAG", "when": "Evaluation shows the failures are missing or outdated knowledge." },
+        { "name": "Fine-tuning", "when": "Evaluation shows a persistent behavior gap and you have training examples." }
+      ],
+      "links": [
+        { "text": "RAG prompt engineering", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-prompt-engineering" },
+        { "text": "Evaluators in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/built-in-evaluators" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_long_context": {
+      "type": "result",
+      "title": "Put the content in the prompt, with prompt caching",
+      "summary": "Place the small, stable reference set directly in the prompt as a fixed prefix. No retrieval system is needed, and prompt caching reduces the cost and latency of the repeated prefix.",
+      "why": [
+        "The content fits in the context window with room to spare",
+        "It is the same for most requests, so a cached prefix is reused",
+        "There is no index, chunking or retrieval quality to manage"
+      ],
+      "tradeoffs": [
+        "Every request carries the full content, so token cost and latency are higher than a well-tuned retrieval of a few chunks",
+        "Models attend less reliably to material in the middle of very long prompts",
+        "No per-user access control: everyone gets the same content"
+      ],
+      "watch": [
+        "Prompt caching needs a minimum prefix length and an identical prefix. Put variable content last",
+        "Re-evaluate when the content grows. The switch to RAG is usually forced by size or by per-user differences",
+        "Check throughput quota: large prompts consume tokens-per-minute quickly"
+      ],
+      "alternatives": [
+        { "name": "File search in Foundry Agent Service", "when": "The set is a few files and you want managed retrieval with no pipeline to build." },
+        { "name": "RAG with Azure AI Search", "when": "The content outgrows the window or must differ by user." }
+      ],
+      "links": [
+        { "text": "Prompt caching", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_rag_classic": {
+      "type": "result",
+      "title": "Classic RAG with hybrid search and semantic ranking",
+      "summary": "Index the documents, retrieve with hybrid keyword and vector search plus semantic ranking, and generate a grounded answer with citations. One retrieval per question keeps latency and cost predictable.",
+      "why": [
+        "The gap is knowledge in a large corpus that cannot fit in the prompt",
+        "Questions are mostly single lookups, so one retrieval step is enough",
+        "Updating the index updates the answers with no model change"
+      ],
+      "tradeoffs": [
+        "You own an ingestion pipeline, an index and retrieval quality",
+        "Answer quality is capped by chunking and retrieval. Most RAG failures are retrieval failures"
+      ],
+      "watch": [
+        "Evaluate retrieval separately from generation",
+        "Changing the embedding model means re-embedding the whole corpus",
+        "Plan how deletions and updates in the source reach the index"
+      ],
+      "alternatives": [
+        { "name": "Agentic retrieval", "when": "Evaluation shows multi-part questions failing with a single retrieval." },
+        { "name": "Vector search in your operational database", "when": "The content is already rows in that database and simple similarity is enough." }
+      ],
+      "links": [
+        { "text": "Design and develop a RAG solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-solution-design-and-evaluation-guide" },
+        { "text": "Hybrid search", "url": "https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_rag_trimmed": {
+      "type": "result",
+      "title": "RAG with security trimming at query time",
+      "summary": "Use RAG and enforce access in the retrieval layer on every query, with the user's identity. Fine-tuning and prompt stuffing cannot enforce per-user access, because whatever the model has seen can appear in any answer.",
+      "why": [
+        "Access rules must be applied per request, which only retrieval can do",
+        "Azure AI Search can enforce document-level access natively for supported sources, or through security filters you maintain",
+        "Permissions change without re-training anything"
+      ],
+      "tradeoffs": [
+        "The user's identity must flow from the client through the orchestrator to the search query",
+        "Permission metadata must be ingested and kept in sync with the source",
+        "Caching of answers must be scoped per user or per permission set"
+      ],
+      "watch": [
+        "Never rely on the prompt to hide content the retriever returned",
+        "Check which sources support native permission ingestion and which need custom filters",
+        "For tenants, decide between an index per tenant and a shared index with filters before building"
+      ],
+      "alternatives": [
+        { "name": "Index or service per tenant", "when": "Tenants need hard isolation, different schemas or their own encryption keys." }
+      ],
+      "links": [
+        { "text": "Document-level access control in Azure AI Search", "url": "https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview" },
+        { "text": "Design a secure multitenant RAG inferencing solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/secure-multitenant-rag" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_agentic_retrieval": {
+      "type": "result",
+      "title": "Agentic retrieval over one or more knowledge sources",
+      "summary": "Let a model plan the retrieval: split the question into subqueries, run them across sources, and merge the results. Use a knowledge base in Azure AI Search (Foundry IQ) or an agent with retrieval tools.",
+      "why": [
+        "Questions need several lookups or span sources, which a single retrieval handles poorly",
+        "Query planning and parallel subqueries improve recall on complex questions",
+        "Sources of different kinds can sit behind one retrieval interface"
+      ],
+      "tradeoffs": [
+        "More model calls per question, so higher cost and noticeably higher latency than classic RAG",
+        "Less predictable: the same question can take a different retrieval path",
+        "Harder to evaluate and debug than a fixed pipeline"
+      ],
+      "watch": [
+        "Set iteration limits and token budgets per request",
+        "Route simple questions to a cheaper single-retrieval path",
+        "Per-user access must still be enforced in every source the agent queries"
+      ],
+      "alternatives": [
+        { "name": "Classic RAG", "when": "Most questions are single lookups and latency matters." }
+      ],
+      "links": [
+        { "text": "Agentic retrieval overview", "url": "https://learn.microsoft.com/en-us/azure/search/agentic-retrieval-overview" },
+        { "text": "Develop an agentic RAG solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-agentic" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_structured_grounding": {
+      "type": "result",
+      "title": "Ground on structured data through queries or tools",
+      "summary": "Do not embed tables. Give the model a tool that queries the data: a governed API, a parameterized query, a semantic model or a Fabric data agent. The numbers then come from the system of record.",
+      "why": [
+        "Vector similarity does not aggregate, filter or join, so it gives wrong answers for metric questions",
+        "A query executed against the source is exact and current",
+        "Existing database permissions can apply when the query runs as the user"
+      ],
+      "tradeoffs": [
+        "Generated queries can be wrong or expensive. Prefer predefined, parameterized operations over free-form query generation",
+        "Needs a described schema or semantic model that the model can use reliably"
+      ],
+      "watch": [
+        "Use a read-only identity with least privilege and row-level security where needed",
+        "Limit result sizes and query cost",
+        "Evaluate with questions that have known numeric answers"
+      ],
+      "alternatives": [
+        { "name": "RAG over documents", "when": "The questions are about narrative content such as descriptions or notes held in the records." }
+      ],
+      "links": [
+        { "text": "Fabric data agent concepts", "url": "https://learn.microsoft.com/en-us/fabric/data-science/concept-data-agent" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_collect_examples": {
+      "type": "result",
+      "title": "Stay with prompting and collect examples",
+      "summary": "Fine-tuning without good examples makes things worse. Keep the best prompt in production, capture and review real inputs and outputs, and return to fine-tuning once you have a curated set.",
+      "why": [
+        "Training data quality is the main driver of fine-tuning results",
+        "Production traffic with human review is the most representative source of examples",
+        "Few-shot examples in the prompt can use the handful you already have"
+      ],
+      "tradeoffs": [
+        "The behavior gap remains for now",
+        "Collecting and labeling examples takes effort and needs a privacy review"
+      ],
+      "watch": [
+        "Confirm you are allowed to use captured data for training",
+        "Hold back a test set that is never used for training"
+      ],
+      "alternatives": [
+        { "name": "A different base model", "when": "Another model family already behaves closer to what you need. Test before investing in training." }
+      ],
+      "links": [
+        { "text": "Evaluators in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/built-in-evaluators" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_finetune": {
+      "type": "result",
+      "title": "Fine-tune a model for the behavior",
+      "summary": "Fine-tune when measured prompting cannot produce the style, format or narrow skill you need and you have curated examples. Expect a lifecycle cost: every base model retirement means re-training and re-evaluation.",
+      "why": [
+        "The gap is behavior, not knowledge, and prompting has been measured and found insufficient",
+        "You have enough reviewed examples to train and to test",
+        "A tuned model can need shorter prompts, which lowers per-call tokens"
+      ],
+      "tradeoffs": [
+        "Training cost plus a hosting charge for the deployed fine-tuned model",
+        "Fewer deployment types and regions than base models",
+        "Fine-tuned models retire with their base model, so re-training is recurring work"
+      ],
+      "watch": [
+        "Check where training runs. Some training modes process data outside the region",
+        "Fine-tuning does not replace safety controls or retrieval for current facts",
+        "Keep the training data and pipeline under version control so the model can be rebuilt"
+      ],
+      "alternatives": [
+        { "name": "Prompting with few-shot examples", "when": "A newer base model closes the gap without training." }
+      ],
+      "links": [
+        { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+        { "text": "Design to support foundation model life cycles", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/manage-foundation-models-lifecycle" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_ft_plus_rag": {
+      "type": "result",
+      "title": "Fine-tune for behavior and use RAG for knowledge",
+      "summary": "Combine them: fine-tuning teaches how to respond, retrieval supplies what is true now and what this user may see. Build and evaluate the RAG part first, then fine-tune on examples that include retrieved context.",
+      "why": [
+        "The task has both a behavior gap and a dependency on changing or per-user facts",
+        "Facts baked into weights go stale and cannot be access-controlled",
+        "Training on examples that include retrieved context teaches the model to use it well"
+      ],
+      "tradeoffs": [
+        "The most moving parts: an ingestion pipeline, an index, a training pipeline and two evaluation loops",
+        "Changes to chunking or retrieval can require re-training"
+      ],
+      "watch": [
+        "Prove RAG alone is insufficient before adding training",
+        "Budget for re-training at each base model retirement"
+      ],
+      "alternatives": [
+        { "name": "RAG with stronger prompting", "when": "The behavior gap is small enough to close with instructions and structured outputs." }
+      ],
+      "links": [
+        { "text": "Design and develop a RAG solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-solution-design-and-evaluation-guide" },
+        { "text": "Design to support foundation model life cycles", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/manage-foundation-models-lifecycle" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_distill": {
+      "type": "result",
+      "title": "Distill to a smaller model",
+      "summary": "Use the large model as a teacher: generate outputs for representative inputs, then fine-tune a smaller model on them. The smaller model serves the narrow task at lower cost and latency.",
+      "why": [
+        "Only the large model meets quality today, but the task is narrow and stable",
+        "Volume is high enough for per-call savings to repay training and hosting",
+        "Teacher outputs remove the need for hand-labeled data"
+      ],
+      "tradeoffs": [
+        "The student is good only at what it was trained on. Task drift needs re-distillation",
+        "All the lifecycle costs of fine-tuning apply",
+        "Quality usually lands a little below the teacher"
+      ],
+      "watch": [
+        "Evaluate the student against the teacher on a held-out set before switching traffic",
+        "Keep a fallback route to the large model for inputs the student handles badly"
+      ],
+      "alternatives": [
+        { "name": "Provisioned throughput on the large model", "when": "The problem is latency consistency more than unit cost." },
+        { "name": "Batch deployment", "when": "The work does not need a real-time answer." }
+      ],
+      "links": [
+        { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_optimise_calls": {
+      "type": "result",
+      "title": "Optimize the calls before changing the model",
+      "summary": "Reduce cost and latency without training: use a smaller model or route by difficulty, shorten prompts and outputs, apply prompt caching, move offline work to batch, and stream responses.",
+      "why": [
+        "A smaller model may already be good enough, or the task does not justify a training pipeline",
+        "Output tokens and prompt length drive both latency and cost and are directly controllable",
+        "These changes are reversible and need no new lifecycle"
+      ],
+      "tradeoffs": [
+        "Model routing adds a classifier or rules that must be evaluated too",
+        "Semantic caching can return a stale or wrong-user answer if scoped badly"
+      ],
+      "watch": [
+        "Measure tokens per request by feature before optimizing",
+        "Scope any response cache by user or permission set",
+        "Batch has a completion target of about a day, so it suits only work with no interactive user"
+      ],
+      "alternatives": [
+        { "name": "Distillation", "when": "Only the large model is good enough and the task is narrow, stable and high volume." }
+      ],
+      "links": [
+        { "text": "Performance and latency", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/latency" },
+        { "text": "Prompt caching", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching" },
+        { "text": "Batch deployments", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/batch" }
+      ],
+      "guide": "ai-architecture"
+    }
+  },
+  "sources": [
+    { "text": "Design and develop a RAG solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-solution-design-and-evaluation-guide" },
+    { "text": "Develop an agentic RAG solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-agentic" },
+    { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+    { "text": "Prompt caching", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching" },
+    { "text": "Design to support foundation model life cycles", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/manage-foundation-models-lifecycle" }
+  ]
+}

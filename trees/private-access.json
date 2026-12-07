@@ -1,0 +1,619 @@
+{
+  "id": "private-access",
+  "title": "Choose private access for a PaaS dependency",
+  "category": "security",
+  "summary": "Private endpoint, service endpoint, injection, integration, network security perimeter or restricted public access for one PaaS dependency.",
+  "intro": "Use this tree for one dependency and one traffic direction at a time. It starts with hard constraints (direction, service model, where clients are), then sensitivity and routing, then cost and scale. Know the service tier and whether a default route forces internet-bound traffic through a firewall.",
+  "assumptions": [
+    "Microsoft Entra authentication and least-privilege role assignments are in place whatever the network choice.",
+    "DNS for private endpoints follows the design on the DNS page.",
+    "Service support and preview status are checked against current documentation."
+  ],
+  "start": "q_direction",
+  "nodes": {
+    "q_direction": {
+      "type": "question",
+      "text": "Which direction is the traffic you are securing?",
+      "help": "Inbound and outbound are separate configurations. A private endpoint on an app does nothing for the app's own outbound calls. Run the tree once per direction.",
+      "options": [
+        {
+          "label": "Clients calling a PaaS resource",
+          "next": "q_service_model"
+        },
+        {
+          "label": "A PaaS service calling my private resources",
+          "next": "q_outbound_kind"
+        }
+      ]
+    },
+    "q_outbound_kind": {
+      "type": "question",
+      "text": "What kind of service is making the outbound call?",
+      "help": "Managed data or AI services include Data Factory, Synapse, Fabric, Azure Machine Learning, Foundry IQ (Azure AI Search) indexers and Managed Grafana.",
+      "options": [
+        {
+          "label": "App Service, Functions, Container Apps, APIM",
+          "next": "r_vnet_integration"
+        },
+        {
+          "label": "Managed data or AI service",
+          "next": "r_managed_pe"
+        }
+      ]
+    },
+    "q_service_model": {
+      "type": "question",
+      "text": "Is the target a service that is deployed into your virtual network, such as SQL Managed Instance, AKS or App Service Environment?",
+      "options": [
+        {
+          "label": "Yes, it is injected",
+          "next": "r_injection"
+        },
+        {
+          "label": "No, it is a multitenant PaaS resource",
+          "next": "q_client_location"
+        }
+      ]
+    },
+    "q_client_location": {
+      "type": "question",
+      "text": "Where do the clients of this resource run?",
+      "help": "Pick the hardest case if several apply. Clients behind a private endpoint are compatible with every other option.",
+      "options": [
+        {
+          "label": "Azure virtual networks only",
+          "next": "q_sensitivity"
+        },
+        {
+          "label": "Also on-premises, other regions or tenants",
+          "next": "q_pe_supported"
+        },
+        {
+          "label": "Other Azure PaaS services outside any VNet",
+          "next": "q_nsp_supported"
+        },
+        {
+          "label": "Public callers with known IP addresses",
+          "next": "r_public_ip_entra"
+        }
+      ]
+    },
+    "q_nsp_supported": {
+      "type": "question",
+      "text": "Is the target service onboarded to network security perimeter at the support level you need?",
+      "help": "Check the current onboarded list. Some services are generally available and others are in preview.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_nsp"
+        },
+        {
+          "label": "No, or preview only and not acceptable",
+          "next": "r_resource_instance_trusted"
+        }
+      ]
+    },
+    "q_sensitivity": {
+      "type": "question",
+      "text": "Is the data sensitive or regulated, or is data exfiltration a stated concern?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_pe_supported"
+        },
+        {
+          "label": "No",
+          "next": "q_forced_tunnel"
+        }
+      ]
+    },
+    "q_forced_tunnel": {
+      "type": "question",
+      "text": "Does the default route send internet-bound traffic through a central or on-premises firewall?",
+      "help": "With forced tunneling, a call to a PaaS public endpoint goes to the firewall or hairpins through on-premises. A private endpoint keeps it on the Azure backbone.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_pe_supported"
+        },
+        {
+          "label": "No",
+          "next": "q_volume_cost"
+        }
+      ]
+    },
+    "q_volume_cost": {
+      "type": "question",
+      "text": "Is this very high-volume traffic from Azure-only compute, where the per-GB Private Link charge is a real concern?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_service_endpoint"
+        },
+        {
+          "label": "No",
+          "next": "q_pe_supported"
+        }
+      ]
+    },
+    "q_pe_supported": {
+      "type": "question",
+      "text": "Does the service tier you plan to use support private endpoints?",
+      "help": "Examples of tier limits: Service Bus and Container Registry need Premium, Event Hubs excludes Basic, Functions Consumption plan has no private endpoint support.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_inspect"
+        },
+        {
+          "label": "No",
+          "next": "r_no_pe"
+        }
+      ]
+    },
+    "q_inspect": {
+      "type": "question",
+      "text": "Must traffic to the private endpoint be inspected or logged by a firewall?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_pe_inspected"
+        },
+        {
+          "label": "No",
+          "next": "q_scale"
+        }
+      ]
+    },
+    "q_scale": {
+      "type": "question",
+      "text": "Will many teams or subscriptions create private endpoints?",
+      "options": [
+        {
+          "label": "Yes, landing zone scale",
+          "next": "r_pe_at_scale"
+        },
+        {
+          "label": "No, one team and a few endpoints",
+          "next": "r_pe_standard"
+        }
+      ]
+    },
+    "r_vnet_integration": {
+      "type": "result",
+      "title": "Outbound virtual network integration with a delegated subnet",
+      "summary": "Enable virtual network integration on the app (or the equivalent on Container Apps and API Management v2 tiers) so its outbound calls enter your virtual network, then reach dependencies through private endpoints. Add an inbound private endpoint separately if the app itself must be private.",
+      "why": [
+        "Virtual network integration is the outbound half. It lets the app resolve and reach private endpoints, injected databases and on-premises systems.",
+        "Routing all outbound traffic into the virtual network applies your network security groups, routes and NAT gateway to the app."
+      ],
+      "tradeoffs": [
+        "A dedicated delegated subnet per plan or environment, sized for maximum scale-out.",
+        "When the default route points at a firewall, the firewall needs rules for the platform dependencies of the service."
+      ],
+      "watch": [
+        "Functions Consumption plan supports neither integration nor private endpoints. Use Flex Consumption, Elastic Premium or Dedicated.",
+        "The app uses the virtual network's DNS servers once integrated. Private zones must resolve from there.",
+        "New virtual networks default to no outbound internet access. Provide NAT Gateway or a firewall for public dependencies."
+      ],
+      "alternatives": [
+        {
+          "name": "App Service Environment or full injection",
+          "when": "You need complete network isolation in both directions on dedicated infrastructure."
+        }
+      ],
+      "links": [
+        {
+          "text": "Integrate your app with an Azure virtual network",
+          "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration"
+        },
+        {
+          "text": "Azure Functions networking options",
+          "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-networking-options"
+        },
+        {
+          "text": "Networking in Azure Container Apps environment",
+          "url": "https://learn.microsoft.com/en-us/azure/container-apps/networking"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_managed_pe": {
+      "type": "result",
+      "title": "Managed virtual network with managed private endpoints or shared private links",
+      "summary": "Use the service's own managed network feature: managed virtual network integration runtime in Data Factory, managed workspace network in Synapse, managed private endpoints in Fabric and Managed Grafana, managed network in Azure Machine Learning, shared private links in Azure AI Search. Approve each connection on the target resource.",
+      "why": [
+        "These services run outside your virtual network, so your private endpoints and routes do not apply to their outbound calls.",
+        "A managed private endpoint lets you keep public access disabled on the target."
+      ],
+      "tradeoffs": [
+        "Traffic does not pass your firewall, so you rely on the service's own outbound controls.",
+        "Features and cost vary by service. Some modes cannot be changed after creation."
+      ],
+      "watch": [
+        "Choose the approved-outbound-only or data exfiltration protection mode where the service offers one, and decide at creation.",
+        "Azure AI Search shared private links are billed and have tier restrictions.",
+        "Resource owners must expect and approve pending connections from the managed service."
+      ],
+      "alternatives": [
+        {
+          "name": "Resource instance rules or trusted service exception",
+          "when": "No managed private endpoint exists for the flow, and the target is Storage or another service with these exceptions."
+        },
+        {
+          "name": "Self-hosted integration runtime in your virtual network",
+          "when": "Data Factory must reach sources that Private Link cannot."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Data Factory managed virtual network",
+          "url": "https://learn.microsoft.com/en-us/azure/data-factory/managed-virtual-network-private-endpoint"
+        },
+        {
+          "text": "Shared private link in Azure AI Search",
+          "url": "https://learn.microsoft.com/en-us/azure/search/search-indexer-howto-access-private"
+        },
+        {
+          "text": "Azure Machine Learning managed network",
+          "url": "https://learn.microsoft.com/en-us/azure/machine-learning/how-to-managed-network"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_injection": {
+      "type": "result",
+      "title": "Virtual network injection into a delegated subnet",
+      "summary": "Deploy the service into a dedicated subnet sized for scale-out and upgrades. Control access with network security groups and routing, and keep any optional public endpoint disabled.",
+      "why": [
+        "The service's compute sits in your network with private addresses in both directions.",
+        "No per-GB Private Link charge for traffic inside the virtual network."
+      ],
+      "tradeoffs": [
+        "You own subnet sizing, routing and the firewall rules for the service's management dependencies.",
+        "Injection-capable tiers are often the more expensive ones."
+      ],
+      "watch": [
+        "Add a private endpoint only when consumers in other networks or tenants need it and the service supports one.",
+        "Azure Database for PostgreSQL flexible server created with virtual network integration cannot add private endpoints later.",
+        "Changing virtual network DNS servers can require a restart of the injected service."
+      ],
+      "alternatives": [
+        {
+          "name": "Private endpoint on a multitenant tier",
+          "when": "The same service offers it and you only need inbound private access."
+        }
+      ],
+      "links": [
+        {
+          "text": "Deploy dedicated Azure services into virtual networks",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/vnet-integration-for-azure-services"
+        },
+        {
+          "text": "What is subnet delegation?",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/subnet-delegation-overview"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_public_ip_entra": {
+      "type": "result",
+      "title": "Public endpoint with IP firewall rules and Microsoft Entra-only authentication",
+      "summary": "Keep the public endpoint for these callers, restrict it to their known address ranges, require Microsoft Entra authentication and disable shared keys where the service allows. Use private endpoints for your own workloads at the same time.",
+      "why": [
+        "Public or third-party callers cannot use your private network.",
+        "Identity is the real control. IP rules reduce exposure."
+      ],
+      "tradeoffs": [
+        "No exfiltration protection and no private path.",
+        "Address lists need upkeep, and shared NAT addresses admit everyone behind them."
+      ],
+      "watch": [
+        "IP rules may not match callers in the same Azure region as the resource, depending on the service.",
+        "Consider a private endpoint in the partner's network with cross-tenant approval for regular integrations.",
+        "A network security perimeter in transition mode can log who still uses the public endpoint."
+      ],
+      "alternatives": [
+        {
+          "name": "Private endpoint in the caller's network",
+          "when": "The caller is an Azure customer and can create a cross-tenant private endpoint."
+        },
+        {
+          "name": "API Management or Front Door in front",
+          "when": "You want a controlled public facade instead of exposing the resource itself."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Storage firewall and virtual network rules",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security"
+        },
+        {
+          "text": "What is a network security perimeter?",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/network-security-perimeter-concepts"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_nsp": {
+      "type": "result",
+      "title": "Network security perimeter, started in transition mode then enforced",
+      "summary": "Put the PaaS resources that call each other into one network security perimeter. Start in transition mode, review the access logs, add the inbound and outbound rules you need, then switch to enforced mode.",
+      "why": [
+        "PaaS-to-PaaS calls never touch a virtual network, so private endpoints do not govern them.",
+        "Resources in the same perimeter can communicate, and outbound rules by FQDN limit exfiltration from PaaS services.",
+        "Private endpoint traffic is still allowed without perimeter rules, so both can be combined."
+      ],
+      "tradeoffs": [
+        "Coverage differs by service and some are preview only.",
+        "Enforced mode overrides the resource's own firewall settings, which changes where teams look when access fails."
+      ],
+      "watch": [
+        "Shared access signature tokens are rejected for intra-perimeter and subscription-rule access.",
+        "Check documented limitations for each service, for example Sentinel-enabled workspaces and Azure Backup for storage accounts.",
+        "Do not leave transition mode in place indefinitely."
+      ],
+      "alternatives": [
+        {
+          "name": "Resource instance rules and trusted services",
+          "when": "The target service is not onboarded."
+        },
+        {
+          "name": "Shared private link or managed private endpoint",
+          "when": "The calling service offers one for this flow."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is a network security perimeter?",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/network-security-perimeter-concepts"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_resource_instance_trusted": {
+      "type": "result",
+      "title": "Resource instance rules or trusted service exception, with managed identity",
+      "summary": "Allow the specific calling resource through the target's firewall with a resource instance rule where supported, or the trusted services exception otherwise, and authorize it with a managed identity role assignment.",
+      "why": [
+        "The calling service has no fixed address and is not in your virtual network.",
+        "A resource instance rule names one resource, which is narrower than a service-wide exception."
+      ],
+      "tradeoffs": [
+        "Traffic still uses the public endpoint over the Microsoft backbone.",
+        "The trusted list is defined by Microsoft per target service and can be broader than you expect."
+      ],
+      "watch": [
+        "These rules grant network access only. The caller still needs a role assignment.",
+        "Prefer a managed private endpoint or shared private link when the calling service offers one.",
+        "Revisit when the service is onboarded to network security perimeter."
+      ],
+      "alternatives": [
+        {
+          "name": "Network security perimeter",
+          "when": "The service becomes available at the support level you need."
+        }
+      ],
+      "links": [
+        {
+          "text": "Resource instance rules for Azure Storage",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security-resource-instances"
+        },
+        {
+          "text": "Trusted Azure services for Azure Storage",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-network-security-trusted-azure-services"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_service_endpoint": {
+      "type": "result",
+      "title": "Service endpoint with a virtual network rule, plus a service endpoint policy for Storage",
+      "summary": "Enable the service endpoint on the client subnet and allow that subnet on the resource firewall. For Azure Storage, attach a service endpoint policy that lists the allowed accounts.",
+      "why": [
+        "Free, with no DNS changes and no per-GB charge.",
+        "Traffic stays on the Microsoft backbone."
+      ],
+      "tradeoffs": [
+        "No exfiltration protection except service endpoint policies, which exist for Storage only.",
+        "The public endpoint stays enabled, filtered by subnet.",
+        "Not reachable from on-premises."
+      ],
+      "watch": [
+        "Service endpoint routes override user-defined and BGP routes, so this traffic bypasses your firewall.",
+        "Enabling the endpoint changes the source address the service sees and can reset connections.",
+        "Microsoft recommends Private Link for secure private access. Record why the exception is acceptable."
+      ],
+      "alternatives": [
+        {
+          "name": "Private endpoint",
+          "when": "Sensitivity rises, on-premises access is needed, or the public endpoint must be closed."
+        }
+      ],
+      "links": [
+        {
+          "text": "Virtual network service endpoints",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview"
+        },
+        {
+          "text": "Service endpoint policies for Azure Storage",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoint-policies-overview"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_no_pe": {
+      "type": "result",
+      "title": "Change to a tier that supports private endpoints, or fall back deliberately",
+      "summary": "First choice: move to a tier with private endpoint support. If that is not possible, use a service endpoint where the service has one, or allow the resource's public FQDN on the egress firewall and restrict the resource to your egress addresses.",
+      "why": [
+        "The requirements that led here (sensitivity, on-premises access or forced tunneling) are only met properly by a private endpoint or injection.",
+        "A tier change is usually cheaper than the compensating controls."
+      ],
+      "tradeoffs": [
+        "Fallbacks keep a public endpoint in use and need firewall rules and address lists.",
+        "On-premises clients have no private path without a private endpoint."
+      ],
+      "watch": [
+        "Document the fallback as a risk with an owner and review date.",
+        "With forced tunneling through on-premises, the fallback path is the long hairpin route."
+      ],
+      "alternatives": [
+        {
+          "name": "Different service",
+          "when": "A comparable service supports private endpoints on an affordable tier."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Private Link availability",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/availability"
+        },
+        {
+          "text": "Virtual network service endpoints",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_pe_inspected": {
+      "type": "result",
+      "title": "Private endpoint in a dedicated subnet, routed through the firewall with SNAT",
+      "summary": "Create the private endpoint in a dedicated subnet, enable network policies for route tables and network security groups on it, send client traffic for that subnet's prefix to the firewall, and make the firewall source-NAT the flow. Disable public network access on the resource.",
+      "why": [
+        "Each private endpoint adds a /32 route that beats a default route. Inspection needs the route table network policy and a route covering the endpoint subnet.",
+        "Source NAT at the firewall keeps the return path symmetric, which Microsoft recommends for private endpoint traffic."
+      ],
+      "tradeoffs": [
+        "Every call to the dependency now depends on the firewall's capacity and availability and adds processing cost.",
+        "More routing to maintain."
+      ],
+      "watch": [
+        "Azure Firewall application rules always source-NAT. With network rules, set it to always perform SNAT.",
+        "In a Virtual WAN secured hub, network policies on the endpoint subnet are required or traffic bypasses the firewall.",
+        "DNS must return the private address everywhere, including on-premises."
+      ],
+      "alternatives": [
+        {
+          "name": "Direct access controlled by network security groups",
+          "when": "Field experience: inspect cross-workload and on-premises flows only, and let a workload reach its own endpoints directly."
+        }
+      ],
+      "links": [
+        {
+          "text": "Use Azure Firewall to inspect traffic destined to a private endpoint",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/inspect-traffic-with-azure-firewall"
+        },
+        {
+          "text": "Manage network policies for private endpoints",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/disable-private-endpoint-network-policy"
+        },
+        {
+          "text": "What is a private endpoint?",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_pe_at_scale": {
+      "type": "result",
+      "title": "Private endpoints with central DNS zones and Azure Policy",
+      "summary": "Use private endpoints per workload, with privatelink zones hosted centrally and Azure Policy creating the DNS zone group on each endpoint, denying local privatelink zones and requiring public network access to be disabled.",
+      "why": [
+        "Record lifecycle follows the endpoint with no manual steps and no rights for workload teams on central zones.",
+        "One zone per name gives consistent resolution for every spoke and for on-premises."
+      ],
+      "tradeoffs": [
+        "Platform team builds and maintains the policies, zones and resolver.",
+        "Endpoint-hour and per-GB charges grow with adoption."
+      ],
+      "watch": [
+        "Give each spoke a dedicated private endpoint subnet sized for sub-resource counts.",
+        "Restrict who can create private endpoints to resources in other tenants, and who can approve connections on shared resources.",
+        "Inventory platform callers such as indexers, pipelines and diagnostics before disabling public access."
+      ],
+      "alternatives": [
+        {
+          "name": "Routed through the firewall",
+          "when": "A security requirement adds inspection of endpoint traffic."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private Link and DNS integration at scale",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+        },
+        {
+          "text": "What is a private endpoint?",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview"
+        },
+        {
+          "text": "Azure private endpoint DNS configuration",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns"
+        }
+      ],
+      "guide": "private-connectivity"
+    },
+    "r_pe_standard": {
+      "type": "result",
+      "title": "Private endpoint with a private DNS zone group, public access disabled",
+      "summary": "Create one private endpoint per sub-resource in a dedicated subnet, attach a DNS zone group for the recommended privatelink zone, enable the network security group policy on the subnet, and disable public network access.",
+      "why": [
+        "Private path from virtual networks and on-premises, mapped to one specific resource.",
+        "Stays on the Azure backbone under forced tunneling as long as DNS returns the private address."
+      ],
+      "tradeoffs": [
+        "Hourly charge per endpoint plus a per-GB charge.",
+        "DNS has to be right for every client location."
+      ],
+      "watch": [
+        "A private endpoint does not close the public endpoint by itself.",
+        "Deploy endpoints in each region that has clients.",
+        "Portal data views and hosted pipeline agents stop working once public access is disabled."
+      ],
+      "alternatives": [
+        {
+          "name": "Central zones with Azure Policy",
+          "when": "More teams start creating endpoints."
+        },
+        {
+          "name": "Service endpoint",
+          "when": "Low sensitivity, Azure-only clients and very high volume."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is a private endpoint?",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview"
+        },
+        {
+          "text": "Azure private endpoint DNS configuration",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns"
+        }
+      ],
+      "guide": "private-connectivity"
+    }
+  },
+  "sources": [
+    {
+      "text": "What is a private endpoint?",
+      "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview"
+    },
+    {
+      "text": "Virtual network service endpoints",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-service-endpoints-overview"
+    },
+    {
+      "text": "What is a network security perimeter?",
+      "url": "https://learn.microsoft.com/en-us/azure/private-link/network-security-perimeter-concepts"
+    },
+    {
+      "text": "Deploy dedicated Azure services into virtual networks",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-network/vnet-integration-for-azure-services"
+    },
+    {
+      "text": "Private Link and DNS integration at scale",
+      "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+    }
+  ]
+}

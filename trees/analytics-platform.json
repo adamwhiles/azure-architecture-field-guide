@@ -1,0 +1,495 @@
+{
+  "id": "analytics-platform",
+  "title": "Choose an analytics platform",
+  "category": "data",
+  "summary": "Pick between Microsoft Fabric, Azure Databricks, Azure Data Explorer or Eventhouse, Azure Stream Analytics and SQL-based warehouses from workload, skills, existing investment and governance needs.",
+  "intro": "Use this tree for a new analytics workload or when reviewing a proposed platform. It starts from the primary workload, then existing investment, control needs and team skills. Platforms overlap, so read the alternatives on each result.",
+  "assumptions": [
+    "You are choosing the center of gravity for one analytics workload. Large organizations may legitimately end up with two platforms.",
+    "Data is stored in open table formats (Delta Lake or Apache Iceberg) on lake storage, so engines can share it.",
+    "Status of services and features is as documented by Microsoft in December 2026."
+  ],
+  "start": "q_workload",
+  "nodes": {
+    "q_workload": {
+      "type": "question",
+      "text": "What is the primary workload?",
+      "help": "Pick the one that most of the effort and most of the users relate to.",
+      "options": [
+        { "label": "BI, reporting and self-service analytics", "next": "q_bi" },
+        { "label": "Lakehouse data engineering", "next": "q_eng" },
+        { "label": "Data science and machine learning", "next": "q_ds" },
+        { "label": "Real-time events, logs or telemetry", "next": "q_rt_kind" },
+        { "label": "SQL data warehouse", "next": "q_dw" }
+      ]
+    },
+    "q_bi": {
+      "type": "question",
+      "text": "Is the curated data already produced in Azure Databricks and governed by Unity Catalog?",
+      "options": [
+        { "label": "Yes", "next": "r_dbx_pbi" },
+        { "label": "No", "next": "r_fabric_bi" }
+      ]
+    },
+    "q_eng": {
+      "type": "question",
+      "text": "What best describes the existing estate and team?",
+      "help": "Existing investment and skills outweigh feature differences. Moving a productive team to another platform needs a reason beyond alignment.",
+      "options": [
+        { "label": "Existing Databricks, or multicloud", "next": "r_databricks" },
+        { "label": "Existing Azure Synapse workspaces", "next": "r_synapse" },
+        { "label": "Hadoop, HBase or Kafka clusters to rehost", "next": "r_hdinsight" },
+        { "label": "New platform, Microsoft-first", "next": "q_control" }
+      ]
+    },
+    "q_control": {
+      "type": "question",
+      "text": "Do you need compute in your own virtual network, or control of cluster shape and runtime versions per workload?",
+      "help": "Fabric is SaaS: you configure private links and managed networks but do not own the compute. Databricks classic compute runs in your subscription and network.",
+      "options": [
+        { "label": "Yes, PaaS-level control", "next": "r_databricks" },
+        { "label": "No, SaaS is preferred", "next": "r_fabric_lakehouse" }
+      ]
+    },
+    "q_ds": {
+      "type": "question",
+      "text": "Where does the machine learning work sit?",
+      "options": [
+        { "label": "Spark and lakehouse data, large training", "next": "r_databricks" },
+        { "label": "Next to BI data, analyst-led", "next": "r_fabric_lakehouse" },
+        { "label": "Custom model lifecycle and MLOps", "next": "r_azure_ml" }
+      ]
+    },
+    "q_rt_kind": {
+      "type": "question",
+      "text": "What must happen to the event data?",
+      "help": "Processing in flight and storing for interactive query are different jobs. Many designs need both, fed from the same event broker.",
+      "options": [
+        { "label": "Transform, route or alert in flight", "next": "q_rt_host" },
+        { "label": "Store and query history interactively", "next": "q_kql" },
+        { "label": "Complex stateful logic in code", "next": "r_spark_streaming" }
+      ]
+    },
+    "q_rt_host": {
+      "type": "question",
+      "text": "Where do the stream outputs land, and who builds the jobs?",
+      "options": [
+        { "label": "Fabric items, built by analysts", "next": "r_eventstream" },
+        { "label": "Azure services, as part of an application", "next": "r_stream_analytics" }
+      ]
+    },
+    "q_kql": {
+      "type": "question",
+      "text": "Do you need control of cluster size, networking and cost in your own subscription?",
+      "help": "Microsoft's guidance: Azure Data Explorer for granular control of cluster configuration, networking and scaling. Eventhouse for a SaaS experience integrated with OneLake.",
+      "options": [
+        { "label": "Yes, PaaS cluster", "next": "r_adx" },
+        { "label": "No, inside Fabric", "next": "r_eventhouse" }
+      ]
+    },
+    "q_dw": {
+      "type": "question",
+      "text": "What is the warehouse starting point?",
+      "options": [
+        { "label": "New warehouse, T-SQL team", "next": "r_fabric_dw" },
+        { "label": "Existing Synapse dedicated SQL pool", "next": "r_synapse" },
+        { "label": "SQL over an existing Databricks lakehouse", "next": "r_dbx_sql" }
+      ]
+    },
+    "r_fabric_bi": {
+      "type": "result",
+      "title": "Microsoft Fabric: lakehouse or warehouse with Power BI in Direct Lake mode",
+      "summary": "Use Microsoft Fabric. Land and shape data in a lakehouse or warehouse in OneLake and serve it through Power BI semantic models in Direct Lake mode. Size an F SKU capacity for the combined load.",
+      "why": [
+        "Power BI is a Fabric workload, so ingestion, storage, modeling and reporting share one platform and security model",
+        "Direct Lake reads Delta tables from OneLake without an import copy",
+        "Mirroring and shortcuts bring operational and external data in without custom pipelines"
+      ],
+      "tradeoffs": [
+        "All workloads share one capacity, so a heavy job can throttle reports",
+        "Less control over compute and runtime than platform services"
+      ],
+      "watch": [
+        "F64 or larger is needed for users with a free license to view content",
+        "Throttling is delayed and cumulative. Configure surge protection and decide on capacity overage, which bills at three times the pay-as-you-go rate",
+        "The disaster recovery setting replicates OneLake data only. Plan how items are redeployed",
+        "Purview data governance is being retired. Plan governance around the OneLake catalog"
+      ],
+      "alternatives": [
+        { "name": "Azure Databricks with Power BI", "when": "An engineering team already curates data in Databricks." },
+        { "name": "Power BI on an existing database", "when": "The need is a handful of reports over one source." }
+      ],
+      "links": [
+        { "text": "What is Microsoft Fabric?", "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/microsoft-fabric-overview" },
+        { "text": "Microsoft Fabric concepts and licenses", "url": "https://learn.microsoft.com/en-us/fabric/enterprise/licenses" }
+      ],
+      "guide": "analytics"
+    },
+    "r_dbx_pbi": {
+      "type": "result",
+      "title": "Azure Databricks for curation, Power BI on a Fabric capacity for serving",
+      "summary": "Keep engineering in Azure Databricks and serve BI from Power BI. Mirror the Unity Catalog into Fabric so semantic models read the Delta tables through shortcuts, or publish from Databricks to Power BI directly.",
+      "why": [
+        "No data copy: Unity Catalog mirroring exposes catalog structure in Fabric and reaches the data through shortcuts",
+        "Each team keeps the tool it is productive in",
+        "Databricks stays the single writer of the curated tables"
+      ],
+      "tradeoffs": [
+        "Two platforms to secure, govern and pay for",
+        "Access rules must be kept consistent between Unity Catalog and Fabric"
+      ],
+      "watch": [
+        "Mirrored catalogs do not show views or non-Delta external tables",
+        "Fabric must reach the underlying storage account. Check the network path and trusted workspace access",
+        "Agree which catalog is authoritative for lineage and ownership"
+      ],
+      "alternatives": [
+        { "name": "Databricks SQL warehouse with Power BI DirectQuery", "when": "You want all compute and governance to stay in Databricks." },
+        { "name": "Microsoft Fabric only", "when": "The Databricks estate is small and the team would rather consolidate." }
+      ],
+      "links": [
+        { "text": "Mirroring Azure Databricks Unity Catalog", "url": "https://learn.microsoft.com/en-us/fabric/mirroring/azure-databricks" },
+        { "text": "Power BI with Azure Databricks", "url": "https://learn.microsoft.com/en-us/azure/databricks/partners/bi/power-bi/" }
+      ],
+      "guide": "analytics"
+    },
+    "r_fabric_lakehouse": {
+      "type": "result",
+      "title": "Microsoft Fabric lakehouse with a medallion layout",
+      "summary": "Use Fabric Data Engineering: lakehouses for bronze, silver and gold in OneLake, Spark notebooks and pipelines for processing, and Fabric Data Science for analytics-integrated machine learning.",
+      "why": [
+        "SaaS platform with no clusters or storage accounts to manage",
+        "The lakehouse SQL analytics endpoint and Power BI read the same Delta tables",
+        "Microsoft recommends the medallion design for Fabric"
+      ],
+      "tradeoffs": [
+        "Fewer tuning and isolation options than Databricks",
+        "Spark shares the capacity with other workloads unless you move it to on-demand billing"
+      ],
+      "watch": [
+        "Enabling a managed virtual network for Spark disables fast starter pools",
+        "Private access to sources uses managed private endpoints, trusted workspace access or data gateways. Check which fits each source",
+        "Several Fabric features are in preview at any time. Check the status of each item you depend on"
+      ],
+      "alternatives": [
+        { "name": "Azure Databricks", "when": "You need compute in your network, multicloud, or advanced machine learning tooling." },
+        { "name": "Fabric Data Warehouse", "when": "The team writes T-SQL, not Spark." }
+      ],
+      "links": [
+        { "text": "Implement medallion lakehouse architecture in Fabric", "url": "https://learn.microsoft.com/en-us/fabric/onelake/onelake-medallion-lakehouse-architecture" },
+        { "text": "Decision guide: lakehouse or warehouse", "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-lakehouse-warehouse" }
+      ],
+      "guide": "analytics"
+    },
+    "r_fabric_dw": {
+      "type": "result",
+      "title": "Fabric Data Warehouse",
+      "summary": "Use Fabric Data Warehouse for a new T-SQL warehouse. It stores Delta tables in OneLake and supports multi-table transactions. Microsoft's Synapse documentation directs new warehousing work here.",
+      "why": [
+        "Full T-SQL read-write with multi-table ACID transactions",
+        "No pools to size or pause. Compute comes from the Fabric capacity",
+        "Tables are open Delta files that Spark and Power BI can read"
+      ],
+      "tradeoffs": [
+        "Shares capacity with other Fabric workloads",
+        "Fewer workload management controls than a dedicated SQL pool"
+      ],
+      "watch": [
+        "Most warehouse operations are classed as background and smoothed over 24 hours, which affects how throttling appears",
+        "Check T-SQL surface area against any code you are migrating",
+        "Plan capacity size from a proof of concept with real queries"
+      ],
+      "alternatives": [
+        { "name": "Fabric lakehouse", "when": "Transformations are written in Spark and SQL access can be read-only." },
+        { "name": "Databricks SQL", "when": "The lakehouse and its governance already live in Databricks." },
+        { "name": "Azure SQL Database Hyperscale", "when": "The warehouse is small and the team wants a conventional database." }
+      ],
+      "links": [
+        { "text": "Decision guide: lakehouse or warehouse", "url": "https://learn.microsoft.com/en-us/fabric/fundamentals/decision-guide-lakehouse-warehouse" },
+        { "text": "Migration Assistant for Fabric Data Warehouse", "url": "https://learn.microsoft.com/en-us/fabric/data-warehouse/migration-assistant" }
+      ],
+      "guide": "analytics"
+    },
+    "r_databricks": {
+      "type": "result",
+      "title": "Azure Databricks Premium with Unity Catalog",
+      "summary": "Use Azure Databricks with Unity Catalog. Run classic compute in your virtual network where isolation requires it and serverless compute where it is allowed. Standard tier is no longer available for new workspaces.",
+      "why": [
+        "Mature Spark, Delta Lake and Lakeflow tooling for large pipelines",
+        "Classic compute runs in your subscription with virtual network injection and Private Link",
+        "Strong machine learning tooling and the same platform on other clouds"
+      ],
+      "tradeoffs": [
+        "A platform team must manage workspaces, networking, policies and cost",
+        "Classic compute has two bills: Databricks units and Azure virtual machines"
+      ],
+      "watch": [
+        "Serverless compute reaches your data from Databricks-managed networks. Review network connectivity configurations and private endpoints",
+        "Cross-region disaster recovery is your design. Do not rely on geo-redundant storage for the workspace",
+        "Enforce cluster policies, auto-termination and budgets from day one"
+      ],
+      "alternatives": [
+        { "name": "Microsoft Fabric lakehouse", "when": "A small team wants SaaS and the workload is mostly BI-facing." }
+      ],
+      "links": [
+        { "text": "Azure Databricks documentation", "url": "https://learn.microsoft.com/en-us/azure/databricks/" },
+        { "text": "Disaster recovery for Azure Databricks", "url": "https://learn.microsoft.com/en-us/azure/databricks/admin/disaster-recovery" }
+      ],
+      "guide": "analytics"
+    },
+    "r_dbx_sql": {
+      "type": "result",
+      "title": "Databricks SQL serverless warehouse",
+      "summary": "Use a Databricks SQL serverless warehouse to serve SQL and BI over the existing lakehouse, governed by Unity Catalog.",
+      "why": [
+        "SQL runs on the same Delta tables with no separate warehouse to load",
+        "Serverless warehouses start in seconds and scale with demand",
+        "One governance model for engineering and SQL users"
+      ],
+      "tradeoffs": [
+        "Serverless compute runs outside your virtual network",
+        "Cost follows usage, so it needs limits and monitoring"
+      ],
+      "watch": [
+        "Pro and classic warehouses take minutes to start. Use them only where serverless is not permitted",
+        "Set auto-stop and maximum cluster counts on every warehouse",
+        "Private access from serverless to storage needs network connectivity configuration"
+      ],
+      "alternatives": [
+        { "name": "Fabric Data Warehouse", "when": "The warehouse is new and the team is T-SQL and Power BI focused." }
+      ],
+      "links": [
+        { "text": "SQL warehouse types", "url": "https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/warehouse-types" }
+      ],
+      "guide": "analytics"
+    },
+    "r_synapse": {
+      "type": "result",
+      "title": "Keep Azure Synapse Analytics for now, with a planned path to Fabric",
+      "summary": "Keep the existing Synapse estate while it meets its service levels. Build new workloads in Fabric and migrate in pieces when there is a benefit. Microsoft has announced no retirement date for Synapse.",
+      "why": [
+        "The estate works and migration has cost and risk",
+        "No retirement date or required migration deadline exists",
+        "Fabric can read the existing lake through shortcuts while Synapse keeps running"
+      ],
+      "tradeoffs": [
+        "Microsoft's new analytics investment goes to Fabric, so Synapse falls further behind",
+        "Running Synapse and Fabric side by side adds governance and cost overhead"
+      ],
+      "watch": [
+        "Older Synapse Spark runtimes are being disabled. Stay on a supported runtime",
+        "Synapse Data Explorer is retired and Synapse Link is replaced by Fabric mirroring",
+        "Use the migration assistants for dedicated SQL pools and Spark, and test before committing"
+      ],
+      "alternatives": [
+        { "name": "Fabric Data Warehouse", "when": "You are starting new warehouse work or a refresh is already forced." },
+        { "name": "Azure Databricks", "when": "The Spark workloads are the larger part and need platform control." }
+      ],
+      "links": [
+        { "text": "Synapse runtime for Apache Spark lifecycle", "url": "https://learn.microsoft.com/en-us/azure/synapse-analytics/spark/apache-spark-version-support" },
+        { "text": "What is dedicated SQL pool in Azure Synapse Analytics?", "url": "https://learn.microsoft.com/en-us/azure/synapse-analytics/sql-data-warehouse/sql-data-warehouse-overview-what-is" }
+      ],
+      "guide": "analytics"
+    },
+    "r_hdinsight": {
+      "type": "result",
+      "title": "Azure HDInsight 5.1 as a rehost, with a modernization plan",
+      "summary": "Use Azure HDInsight only to rehost open-source Hadoop, HBase, Interactive Query or Kafka workloads that need cluster-level control. Plan to move Spark workloads to Fabric or Databricks.",
+      "why": [
+        "Runs the open-source components with little application change",
+        "Cluster-level configuration control",
+        "A stepping stone that gets workloads off on-premises hardware"
+      ],
+      "tradeoffs": [
+        "Highest operational burden of the analytics options",
+        "Clusters bill while they exist and scale slowly"
+      ],
+      "watch": [
+        "HDInsight on AKS is retired. Only classic HDInsight remains",
+        "Stay on a supported HDInsight version",
+        "For Kafka, compare with the Kafka endpoint of Azure Event Hubs"
+      ],
+      "alternatives": [
+        { "name": "Azure Databricks or Microsoft Fabric", "when": "The workload is Spark and can be migrated." },
+        { "name": "Azure Managed Instance for Apache Cassandra or Azure Cosmos DB", "when": "The HBase workload can be remodelled." }
+      ],
+      "links": [
+        { "text": "What is Azure HDInsight?", "url": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-overview" },
+        { "text": "Azure HDInsight versions", "url": "https://learn.microsoft.com/en-us/azure/hdinsight/hdinsight-component-versioning" }
+      ],
+      "guide": "analytics"
+    },
+    "r_azure_ml": {
+      "type": "result",
+      "title": "Azure Machine Learning beside the data platform",
+      "summary": "Use Azure Machine Learning for custom model training, registry, managed endpoints and MLOps, reading curated data from the lakehouse. Keep feature engineering on the data platform.",
+      "why": [
+        "Microsoft's guidance names Azure Machine Learning for the custom model lifecycle",
+        "Managed online and batch endpoints with deployment controls",
+        "Works with data in Azure Data Lake Storage, Fabric or Databricks"
+      ],
+      "tradeoffs": [
+        "Another service to network, secure and govern",
+        "Spark-scale data preparation still belongs on Fabric or Databricks"
+      ],
+      "watch": [
+        "Generative AI applications and agents belong in Microsoft Foundry, not here",
+        "Use a managed virtual network or your own network for workspace isolation"
+      ],
+      "alternatives": [
+        { "name": "Azure Databricks", "when": "Training is Spark-native or the team already uses MLflow there." },
+        { "name": "Fabric Data Science", "when": "Models are simple and sit next to BI data." }
+      ],
+      "links": [
+        { "text": "AI and machine learning products at Microsoft", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/data-science-and-machine-learning" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_eventstream": {
+      "type": "result",
+      "title": "Fabric Real-Time Intelligence: eventstreams into Eventhouse with Activator",
+      "summary": "Use Fabric eventstreams to ingest and transform events without code, land them in an Eventhouse or lakehouse, and use Activator for alerts and actions.",
+      "why": [
+        "Connectors for Azure brokers, database change data capture, Kafka and other clouds' streaming services",
+        "No-code transformations that analysts can maintain",
+        "Lands directly in Fabric items and Real-Time dashboards"
+      ],
+      "tradeoffs": [
+        "Consumes the shared Fabric capacity",
+        "Less control and fewer published guarantees than Stream Analytics"
+      ],
+      "watch": [
+        "The SQL operator and some sources and destinations are in preview",
+        "Check delivery guarantees and replay behavior for your sources before relying on it for critical flows",
+        "Real-Time Intelligence workloads are not given the delay stage of Fabric throttling, so overload moves to rejection sooner"
+      ],
+      "alternatives": [
+        { "name": "Azure Stream Analytics", "when": "The job is part of an Azure application and needs an SLA and virtual network integration." },
+        { "name": "Spark Structured Streaming", "when": "The logic is complex or shared with batch code." }
+      ],
+      "links": [
+        { "text": "Fabric eventstreams overview", "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/event-streams/overview" },
+        { "text": "Real-Time Intelligence compared with Azure solutions", "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/real-time-intelligence-compare" }
+      ],
+      "guide": "analytics"
+    },
+    "r_stream_analytics": {
+      "type": "result",
+      "title": "Azure Stream Analytics job on streaming units V2",
+      "summary": "Use Azure Stream Analytics for SQL-defined windowed processing between Event Hubs or IoT Hub and Azure sinks. Use virtual network integration or a dedicated cluster when inputs and outputs are private.",
+      "why": [
+        "Microsoft describes it as the recommended service for stream analytics on Azure",
+        "Exactly-once processing with at-least-once delivery, and an availability SLA",
+        "SQL with windowing functions, with no cluster to manage"
+      ],
+      "tradeoffs": [
+        "Limited programmability compared with Spark",
+        "It stores nothing. You need a sink for history and queries"
+      ],
+      "watch": [
+        "Use streaming units V2. V1 is to be deprecated",
+        "Exactly-once delivery depends on the output type",
+        "Size streaming units from a load test and watch the utilization and watermark delay metrics"
+      ],
+      "alternatives": [
+        { "name": "Fabric eventstreams", "when": "Outputs land in Fabric and the builders are analysts." },
+        { "name": "Azure Functions", "when": "Each event is handled independently with no windows or state." }
+      ],
+      "links": [
+        { "text": "Introduction to Azure Stream Analytics", "url": "https://learn.microsoft.com/en-us/azure/stream-analytics/stream-analytics-introduction" },
+        { "text": "Choose a stream processing technology in Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/stream-processing" }
+      ],
+      "guide": "analytics"
+    },
+    "r_spark_streaming": {
+      "type": "result",
+      "title": "Spark Structured Streaming on Azure Databricks or Fabric",
+      "summary": "Use Spark Structured Streaming when stream logic is complex, stateful and written in code, or shares transformations with batch pipelines. Land results in Delta tables.",
+      "why": [
+        "One codebase and one engine for batch and streaming",
+        "Exactly-once processing with Delta sinks",
+        "Full programmability in Python, Scala or SQL"
+      ],
+      "tradeoffs": [
+        "Needs engineering skills and always-on compute for continuous streams",
+        "Micro-batch by default, so latency is higher than event-at-a-time engines unless you use newer real-time modes"
+      ],
+      "watch": [
+        "Store checkpoints on durable storage and include them in recovery plans",
+        "Use triggered runs instead of continuous streams when minutes of latency are acceptable",
+        "Declarative pipelines reduce operational code. Check their compute cost"
+      ],
+      "alternatives": [
+        { "name": "Azure Stream Analytics", "when": "The logic fits SQL windowing and you want a managed job." },
+        { "name": "Eventhouse update policies", "when": "Transformation at ingestion into a Kusto table is enough." }
+      ],
+      "links": [
+        { "text": "Structured Streaming concepts in Azure Databricks", "url": "https://learn.microsoft.com/en-us/azure/databricks/structured-streaming/concepts" },
+        { "text": "Choose a stream processing technology in Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/stream-processing" }
+      ],
+      "guide": "analytics"
+    },
+    "r_adx": {
+      "type": "result",
+      "title": "Azure Data Explorer cluster, zone-redundant, with private endpoints",
+      "summary": "Use an Azure Data Explorer cluster for interactive analytics over logs, telemetry and time series when you need control of cluster size, networking and cost in your own subscription.",
+      "why": [
+        "Fast ingestion and ad hoc Kusto queries over very large append-only data",
+        "You control SKU, scaling, hot cache and retention policies",
+        "Private endpoints inbound and managed private endpoints outbound"
+      ],
+      "tradeoffs": [
+        "A cluster bills while it runs",
+        "Kusto Query Language is a separate skill, and the engine is not a general warehouse"
+      ],
+      "watch": [
+        "It is single-region with no native backup. For regional resilience ingest into clusters in two regions",
+        "Zone redundancy cannot be disabled once enabled",
+        "Virtual network injection is retired. Use private endpoints",
+        "Hot cache policy drives cluster size. Set cache and retention per table"
+      ],
+      "alternatives": [
+        { "name": "Eventhouse in Microsoft Fabric", "when": "You want SaaS operation and OneLake integration." },
+        { "name": "Azure Monitor Logs", "when": "The data is operational telemetry that fits the platform's tables and retention." }
+      ],
+      "links": [
+        { "text": "Azure Data Explorer overview", "url": "https://learn.microsoft.com/en-us/azure/data-explorer/data-explorer-overview" },
+        { "text": "Reliability in Azure Data Explorer", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-data-explorer" }
+      ],
+      "guide": "analytics"
+    },
+    "r_eventhouse": {
+      "type": "result",
+      "title": "Eventhouse in Microsoft Fabric",
+      "summary": "Use an Eventhouse for Kusto-based analytics over events, logs and time series inside Fabric, with OneLake availability turned on for tables other engines need to read.",
+      "why": [
+        "The Kusto engine as a SaaS item with automatic scaling and idle suspension",
+        "OneLake availability exposes tables as Delta for Spark and Power BI",
+        "Integrated with eventstreams, Real-Time dashboards and Activator"
+      ],
+      "tradeoffs": [
+        "Consumes shared Fabric capacity",
+        "Less control over compute and networking than an Azure Data Explorer cluster"
+      ],
+      "watch": [
+        "After a Fabric disaster recovery failover, KQL databases are not accessible. Plan reingestion in a second region if needed",
+        "An always-on minimum consumption applies. Check the Eventhouse page",
+        "OneLake availability is opt-in per database or table"
+      ],
+      "alternatives": [
+        { "name": "Azure Data Explorer", "when": "You need cluster-level control, private endpoints in your own network or cost isolation from Fabric." }
+      ],
+      "links": [
+        { "text": "Eventhouse overview", "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/eventhouse" },
+        { "text": "Migrate from Azure Data Explorer to Eventhouse", "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/migrate-azure-data-explorer" }
+      ],
+      "guide": "analytics"
+    }
+  },
+  "sources": [
+    { "text": "Analytics architecture design", "url": "https://learn.microsoft.com/en-us/azure/architecture/analytics/analytics-get-started" },
+    { "text": "Choose an analytical data store in Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/analytical-data-stores" },
+    { "text": "Choose a batch processing technology in Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/batch-processing" },
+    { "text": "Choose a stream processing technology in Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/stream-processing" }
+  ]
+}

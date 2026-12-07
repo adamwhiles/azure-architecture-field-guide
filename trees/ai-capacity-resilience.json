@@ -1,0 +1,366 @@
+{
+  "id": "ai-capacity-resilience",
+  "title": "Choose a capacity and resilience design for model deployments",
+  "category": "ai",
+  "summary": "Batch, a single standard deployment, global or data zone standard, provisioned throughput with spillover, or multi-region behind a gateway, based on residency, latency consistency and criticality.",
+  "intro": "Use this tree to decide how model inference capacity is deployed and protected for a workload on Azure OpenAI in Foundry Models. Data residency for processing is the first fork because it removes options. You need to know where prompts may be processed, whether latency must be consistent, how predictable the traffic is and whether the workload must survive a regional outage.",
+  "assumptions": [
+    "Data at rest stays in the Foundry resource's geography for every deployment type. The residency question is about where prompts are processed.",
+    "Spillover from provisioned to standard deployments applies to Azure OpenAI models in the same Foundry resource. Other model families may not support it.",
+    "Provisioned throughput reservations lower cost but do not guarantee that capacity is available. Deploy first, then reserve.",
+    "The model deployment is only one dependency. Search indexes, agent state and the orchestrator need their own resilience design."
+  ],
+  "start": "q_offline",
+  "nodes": {
+    "q_offline": {
+      "type": "question",
+      "text": "Does the work need an answer in real time?",
+      "help": "Bulk classification, enrichment, evaluation runs and document processing usually do not.",
+      "options": [
+        { "label": "No, results within about a day are fine", "next": "r_batch" },
+        { "label": "Yes, a user or system is waiting", "next": "q_residency" }
+      ]
+    },
+    "q_residency": {
+      "type": "question",
+      "text": "Where may prompts and completions be processed?",
+      "help": "Global deployments can process in any region where the model is deployed. Data zone deployments stay within a Microsoft-defined zone such as the United States or the European Union. Regional deployments stay in the chosen geography.",
+      "options": [
+        { "label": "Anywhere", "next": "q_latency_global" },
+        { "label": "Within a data zone", "next": "q_latency_dz" },
+        { "label": "Only in one specific region or geography", "next": "q_latency_regional" }
+      ]
+    },
+    "q_latency_global": {
+      "type": "question",
+      "text": "Do you need consistent latency or a guaranteed baseline of throughput?",
+      "help": "Standard deployments are pay-per-token with variable latency under load. Provisioned deployments reserve model processing capacity.",
+      "options": [
+        { "label": "Yes", "next": "r_global_ptu_spill" },
+        { "label": "No, best effort is acceptable", "next": "q_region_outage_g" }
+      ]
+    },
+    "q_region_outage_g": {
+      "type": "question",
+      "text": "Must the workload keep running if the region that hosts your Foundry resource is unavailable?",
+      "help": "Global routing spreads inference across regions, but the resource endpoint, its configuration and agent state are still regional.",
+      "options": [
+        { "label": "No, a regional outage can be tolerated", "next": "r_global_standard" },
+        { "label": "Yes", "next": "r_multi_region_gateway" }
+      ]
+    },
+    "q_latency_dz": {
+      "type": "question",
+      "text": "Do you need consistent latency or a guaranteed baseline of throughput?",
+      "options": [
+        { "label": "Yes", "next": "r_dz_ptu_spill" },
+        { "label": "No, best effort is acceptable", "next": "q_region_outage_dz" }
+      ]
+    },
+    "q_region_outage_dz": {
+      "type": "question",
+      "text": "Must the workload keep running if the region that hosts your Foundry resource is unavailable?",
+      "options": [
+        { "label": "No", "next": "r_dz_standard" },
+        { "label": "Yes", "next": "r_dz_multi_region" }
+      ]
+    },
+    "q_latency_regional": {
+      "type": "question",
+      "text": "Do you need consistent latency or a guaranteed baseline of throughput?",
+      "options": [
+        { "label": "Yes", "next": "r_regional_ptu" },
+        { "label": "No", "next": "q_burst" }
+      ]
+    },
+    "q_burst": {
+      "type": "question",
+      "text": "What does the traffic look like, and how critical is the workload?",
+      "options": [
+        { "label": "Low or steady volume, moderate criticality", "next": "r_regional_standard" },
+        { "label": "Spiky volume or business critical", "next": "r_regional_gateway" }
+      ]
+    },
+    "r_batch": {
+      "type": "result",
+      "title": "Global Batch or Data Zone Batch deployment",
+      "summary": "Submit the work as batch jobs. Batch has its own enqueued-token quota, a completion target of about 24 hours and a lower token price than standard, and it keeps bulk work from competing with interactive traffic.",
+      "why": [
+        "No one is waiting for the answer",
+        "Separate quota protects real-time deployments from bulk jobs",
+        "Lowest unit cost of the deployment types"
+      ],
+      "tradeoffs": [
+        "No latency guarantee within the completion window",
+        "Results arrive as files, so the application needs a submit, poll and collect design",
+        "Batch is offered as global or data zone only, not regional"
+      ],
+      "watch": [
+        "Use Data Zone Batch if processing must stay in a zone",
+        "Design for partial failure: some rows in a job can fail and need resubmission",
+        "Check the enqueued-token quota against job size"
+      ],
+      "alternatives": [
+        { "name": "Standard deployment with a queue", "when": "Results are needed within minutes, not hours." }
+      ],
+      "links": [
+        { "text": "Batch deployments", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/batch" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_global_standard": {
+      "type": "result",
+      "title": "Single Global Standard deployment",
+      "summary": "Use one Global Standard deployment with retry and backoff in the client. Microsoft routes each request to available capacity worldwide, which gives higher default quota than regional deployments and resilient model capacity with nothing to operate.",
+      "why": [
+        "No residency restriction on processing, and variable latency is acceptable",
+        "Global routing is described by Microsoft as itself a gateway implementation, so do not build one only for quota",
+        "Pay per token with no commitment"
+      ],
+      "tradeoffs": [
+        "Latency varies with load and routing",
+        "The Foundry resource is still a regional dependency",
+        "Prompts may be processed in any region"
+      ],
+      "watch": [
+        "Handle 429 responses with the retry-after value and capped exponential backoff",
+        "Set an explicit model version upgrade policy and test new versions before they become default",
+        "Request quota increases ahead of launch, not during an incident"
+      ],
+      "alternatives": [
+        { "name": "Global Provisioned with spillover", "when": "Latency consistency starts to matter or volume becomes steady and high." }
+      ],
+      "links": [
+        { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_global_ptu_spill": {
+      "type": "result",
+      "title": "Global Provisioned with spillover to Global Standard",
+      "summary": "Size a Global Provisioned deployment for the steady baseline and configure spillover to a Global Standard deployment of the same model and version in the same Foundry resource. Bursts overflow to pay-per-token instead of failing.",
+      "why": [
+        "Provisioned capacity gives consistent latency for the baseline",
+        "Spillover absorbs peaks without client-side routing logic",
+        "A reservation lowers the cost of the committed baseline"
+      ],
+      "tradeoffs": [
+        "You pay for provisioned capacity whether it is used or not",
+        "Spilled requests get standard latency and standard billing",
+        "Provisioned deployments are not upgraded automatically when a model version retires"
+      ],
+      "watch": [
+        "Buy the reservation only after the deployment succeeds. Reservations do not guarantee capacity",
+        "Monitor the spillover metric dimension. Sustained spillover means the baseline is undersized",
+        "The standard deployment needs enough quota to take the overflow",
+        "Add a second region behind a gateway if the regional resource itself must not be a single point of failure"
+      ],
+      "alternatives": [
+        { "name": "Global Standard only", "when": "Traffic is too unpredictable to size a baseline." }
+      ],
+      "links": [
+        { "text": "Manage traffic with spillover for provisioned deployments", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/spillover-traffic-management" },
+        { "text": "Performance and latency", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/latency" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_multi_region_gateway": {
+      "type": "result",
+      "title": "Foundry resources in two regions behind an API Management gateway",
+      "summary": "Deploy the model in Foundry resources in two or more regions and front them with Azure API Management using a backend pool with priorities and a circuit breaker. The gateway itself must be multi-region, or it becomes the single point of failure.",
+      "why": [
+        "A regional outage of one Foundry resource must not stop the workload",
+        "Circuit breaking that honors retry-after moves traffic away from a throttled or failed backend",
+        "Clients see one stable endpoint"
+      ],
+      "tradeoffs": [
+        "Duplicate deployments, quota and configuration to keep aligned",
+        "The gateway is a critical component to build, secure and operate in more than one region",
+        "Agent state, search indexes and files do not fail over with the model. Each needs its own plan"
+      ],
+      "watch": [
+        "Keep model name and version identical across backends",
+        "A single-region gateway in front of several regions adds a failure point instead of removing one",
+        "Decide active-active or active-passive, and test failover under load",
+        "A dedicated AI Gateway product also exists. Check its status and feature gaps before choosing it over API Management"
+      ],
+      "alternatives": [
+        { "name": "Client-side failover", "when": "There is one consuming application and you can accept failover logic in its code." }
+      ],
+      "links": [
+        { "text": "Use a gateway in front of Foundry model deployments or instances", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/generative-ai-gateway-multiple-models" },
+        { "text": "AI gateway capabilities in Azure API Management", "url": "https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_dz_standard": {
+      "type": "result",
+      "title": "Single Data Zone Standard deployment",
+      "summary": "Use one Data Zone Standard deployment. Requests are routed to capacity within the data zone, which keeps processing inside the zone while giving more headroom than a single region.",
+      "why": [
+        "Processing must stay in the zone, and variable latency is acceptable",
+        "Zone-wide routing gives higher quota and better availability of capacity than one region",
+        "Nothing extra to operate"
+      ],
+      "tradeoffs": [
+        "Not every model is offered as a data zone deployment",
+        "The Foundry resource remains a regional dependency",
+        "Latency varies with load"
+      ],
+      "watch": [
+        "Confirm that the zone definition satisfies your residency requirement. A zone spans several countries or regions",
+        "Handle 429 responses with retry-after and backoff"
+      ],
+      "alternatives": [
+        { "name": "Regional Standard", "when": "Processing must stay in one country or region." }
+      ],
+      "links": [
+        { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_dz_ptu_spill": {
+      "type": "result",
+      "title": "Data Zone Provisioned with spillover to Data Zone Standard",
+      "summary": "Size a Data Zone Provisioned deployment for the baseline and spill over to a Data Zone Standard deployment of the same model and version in the same resource. Both stay within the zone.",
+      "why": [
+        "Consistent latency is required and processing must stay in the zone",
+        "Spillover handles peaks without leaving the zone",
+        "A reservation lowers the cost of the baseline"
+      ],
+      "tradeoffs": [
+        "Committed cost for provisioned capacity",
+        "Spilled requests see standard latency",
+        "Provisioned capacity in a zone may be constrained for popular models"
+      ],
+      "watch": [
+        "Pair like with like: spilling to a global deployment would break the residency boundary",
+        "Deploy before buying the reservation",
+        "Plan model version upgrades. Provisioned deployments are not upgraded automatically at retirement"
+      ],
+      "alternatives": [
+        { "name": "Data Zone Standard only", "when": "Traffic cannot be forecast well enough to size a baseline." }
+      ],
+      "links": [
+        { "text": "Manage traffic with spillover for provisioned deployments", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/spillover-traffic-management" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_dz_multi_region": {
+      "type": "result",
+      "title": "Two Foundry resources in the same data zone behind a gateway",
+      "summary": "Deploy Data Zone Standard in Foundry resources in two regions of the same zone and front them with a multi-region API Management gateway using priority backends and circuit breaking. Treat the zone as the boundary of the stamp.",
+      "why": [
+        "Survives loss of one region's Foundry resource without leaving the zone",
+        "One endpoint for clients",
+        "The residency boundary is preserved by design, not by convention"
+      ],
+      "tradeoffs": [
+        "Duplicate resources and configuration",
+        "A multi-region gateway to operate",
+        "State stores need their own in-zone replication"
+      ],
+      "watch": [
+        "Both data zone deployments draw on the same zone capacity, so this protects against resource and region failure more than against zone-wide capacity pressure",
+        "Keep the gateway regions inside the same boundary",
+        "Test failover, including agent and search dependencies"
+      ],
+      "alternatives": [
+        { "name": "Single Data Zone Standard", "when": "A regional outage of the resource is an accepted risk." }
+      ],
+      "links": [
+        { "text": "Use a gateway in front of Foundry model deployments or instances", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/generative-ai-gateway-multiple-models" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_regional_standard": {
+      "type": "result",
+      "title": "Single regional Standard deployment",
+      "summary": "Use one Standard deployment in the required region, with client retries and quota sized for the peak. It is the simplest design that keeps processing in one geography.",
+      "why": [
+        "Processing must stay in a specific region or geography",
+        "Volume is low or steady and the criticality does not justify more",
+        "Pay per token with no commitment"
+      ],
+      "tradeoffs": [
+        "Regional quota is lower than global or data zone quota",
+        "Newest models often arrive later, or not at all, as regional deployments",
+        "No protection against a regional outage or capacity pressure"
+      ],
+      "watch": [
+        "Confirm the model is offered as a regional deployment in your region",
+        "Document the accepted recovery time for a regional outage"
+      ],
+      "alternatives": [
+        { "name": "Regional gateway design", "when": "Traffic becomes spiky or the workload becomes business critical." }
+      ],
+      "links": [
+        { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_regional_ptu": {
+      "type": "result",
+      "title": "Regional Provisioned with spillover to regional Standard",
+      "summary": "Use a Regional Provisioned deployment for the baseline with spillover to a Standard deployment of the same model and version in the same resource. Both process within the geography.",
+      "why": [
+        "Consistent latency and strict regional processing are both required",
+        "Spillover covers bursts without leaving the region",
+        "Provisioned capacity is dedicated to the deployment, so latency does not depend on shared load"
+      ],
+      "tradeoffs": [
+        "Regional provisioned capacity can be hard to obtain for popular models and is not guaranteed",
+        "Committed cost",
+        "A single region remains a single point of failure"
+      ],
+      "watch": [
+        "Secure capacity early and deploy before buying the reservation",
+        "If the workload is business critical, add a second region in the same geography behind a gateway",
+        "Plan version upgrades manually"
+      ],
+      "alternatives": [
+        { "name": "Data Zone Provisioned", "when": "Compliance owners accept processing within the zone, which improves capacity availability." }
+      ],
+      "links": [
+        { "text": "Manage traffic with spillover for provisioned deployments", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/spillover-traffic-management" },
+        { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_regional_gateway": {
+      "type": "result",
+      "title": "Regional deployments in two regions of the geography behind a gateway",
+      "summary": "Deploy Standard deployments in Foundry resources in two regions that both satisfy the residency rule, behind API Management with priority or weighted backends and circuit breaking. This adds failover and spreads load across two regional quotas while staying in the geography.",
+      "why": [
+        "Regional quota is limited, and spiky traffic needs more headroom plus a failover path",
+        "Residency rules exclude global and data zone routing",
+        "The gateway gives one endpoint and central token limits"
+      ],
+      "tradeoffs": [
+        "Requires a second in-geography region that offers the model",
+        "Gateway and duplicate deployments to operate",
+        "Microsoft advises against building a gateway only to increase quota. Justify it by resilience"
+      ],
+      "watch": [
+        "Some geographies have only one region with the model. Check before designing",
+        "Run the gateway in both regions",
+        "Use token rate limits per consumer so one caller cannot exhaust both backends"
+      ],
+      "alternatives": [
+        { "name": "Regional Provisioned with spillover", "when": "The need is consistent latency more than failover." }
+      ],
+      "links": [
+        { "text": "Use a gateway in front of Foundry model deployments or instances", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/generative-ai-gateway-multiple-models" },
+        { "text": "AI gateway capabilities in Azure API Management", "url": "https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities" }
+      ],
+      "guide": "ai-architecture"
+    }
+  },
+  "sources": [
+    { "text": "Understanding deployment types in Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+    { "text": "Manage traffic with spillover for provisioned deployments", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/spillover-traffic-management" },
+    { "text": "Use a gateway in front of Foundry model deployments or instances", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/generative-ai-gateway-multiple-models" },
+    { "text": "Access Foundry Models and other language models through a gateway", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/generative-ai-gateway" },
+    { "text": "Batch deployments", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/batch" }
+  ]
+}

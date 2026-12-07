@@ -1,0 +1,443 @@
+{
+  "id": "integration-service",
+  "title": "Choose an integration service",
+  "category": "architecture",
+  "summary": "Pick between API Management, Logic Apps (Standard, Consumption or hybrid), Functions, Durable Functions, Data Factory, Power Automate and Event Grid for one integration job.",
+  "intro": "Use this tree for one integration job at a time: an API facade, a workflow, a data movement or a notification. Most integration designs combine several of these services, so run it once per job. Know who will build and support the solution and whether it must run inside a private network.",
+  "assumptions": [
+    "The work is integration between systems, not the core application logic itself.",
+    "Reliable asynchronous messaging between steps uses Service Bus or Event Hubs. Use the messaging decision tree for that choice.",
+    "Feature status is as documented on Microsoft Learn in late 2026."
+  ],
+  "start": "q_job",
+  "nodes": {
+    "q_job": {
+      "type": "question",
+      "text": "What is the main job of this component?",
+      "help": "Pick the dominant one. A proposal that needs one service to do several of these is usually stretching it.",
+      "options": [
+        { "label": "Publish, secure or govern APIs", "next": "q_api_facade" },
+        { "label": "Move or transform bulk data", "next": "q_data_platform" },
+        { "label": "Run a multistep process or workflow", "next": "q_b2b" },
+        { "label": "Run one piece of logic on a trigger", "next": "r_functions" },
+        { "label": "Notify other systems of an event", "next": "r_event_grid" }
+      ]
+    },
+    "q_api_facade": {
+      "type": "question",
+      "text": "Do you need consumer onboarding, per-consumer keys and quotas, request transformation, or one governed facade over many APIs?",
+      "help": "If the need is only TLS termination, routing, a web application firewall or token validation, platform ingress already covers it.",
+      "options": [
+        { "label": "Yes, at least one", "next": "r_apim" },
+        { "label": "No, routing and security only", "next": "r_platform_ingress" }
+      ]
+    },
+    "q_data_platform": {
+      "type": "question",
+      "text": "Is the analytics platform Microsoft Fabric, or will it be?",
+      "help": "Microsoft describes Data Factory in Fabric as the next generation of Azure Data Factory. Azure Data Factory remains supported.",
+      "options": [
+        { "label": "Yes, Fabric", "next": "r_fabric_data_factory" },
+        { "label": "No, Azure platform services", "next": "r_azure_data_factory" }
+      ]
+    },
+    "q_b2b": {
+      "type": "question",
+      "text": "Does the process exchange business documents with trading partners using AS2, X12, EDIFACT or similar standards?",
+      "help": "B2B and EDI need partner agreements, schemas and maps, which Logic Apps manages through an integration account.",
+      "options": [
+        { "label": "Yes", "next": "r_logic_apps_b2b" },
+        { "label": "No", "next": "q_builder" }
+      ]
+    },
+    "q_builder": {
+      "type": "question",
+      "text": "Who will build and support the workflow?",
+      "help": "Be honest about who is on call for it in two years. That decides low-code versus code more than any feature.",
+      "options": [
+        { "label": "Business users in Microsoft 365", "next": "r_power_automate" },
+        { "label": "Integration or IT team, low-code", "next": "q_la_isolation" },
+        { "label": "Developers, code-first", "next": "q_stateful" }
+      ]
+    },
+    "q_stateful": {
+      "type": "question",
+      "text": "Is the process long-running or stateful: waits, human approval, fan-out and fan-in, or compensation across steps?",
+      "help": "If it completes in one short invocation with no state between steps, it is not an orchestration.",
+      "options": [
+        { "label": "Yes", "next": "q_connectors" },
+        { "label": "No", "next": "r_functions" }
+      ]
+    },
+    "q_connectors": {
+      "type": "question",
+      "text": "Do most steps call SaaS or enterprise systems that have prebuilt connectors, such as SAP, Salesforce, Microsoft 365 or IBM MQ?",
+      "help": "Logic Apps has more than 1,400 connectors. Functions has about a dozen binding types, so everything else is custom code.",
+      "options": [
+        { "label": "Yes, mostly connectors", "next": "q_la_isolation" },
+        { "label": "No, mostly custom logic", "next": "r_durable_functions" }
+      ]
+    },
+    "q_la_isolation": {
+      "type": "question",
+      "text": "Must the workflow run on infrastructure you host, on premises or in another cloud?",
+      "help": "Data sovereignty, latency to local systems or a requirement to keep processing on site. This is different from needing private access to on-premises systems from Azure.",
+      "options": [
+        { "label": "Yes", "next": "r_logic_apps_hybrid" },
+        { "label": "No, Azure is fine", "next": "q_la_network" }
+      ]
+    },
+    "q_la_network": {
+      "type": "question",
+      "text": "Does the workflow need virtual network integration, private endpoints, or data that stays in one region?",
+      "help": "Logic Apps Consumption is multitenant, has no virtual network integration and replicates data to the paired region.",
+      "options": [
+        { "label": "Yes", "next": "r_logic_apps_standard" },
+        { "label": "No", "next": "q_la_volume" }
+      ]
+    },
+    "q_la_volume": {
+      "type": "question",
+      "text": "Is this a small number of workflows with low or sporadic volume?",
+      "help": "Consumption bills per action executed. Standard bills for a hosting plan that runs continuously and suits many workflows or steady volume.",
+      "options": [
+        { "label": "Yes, small and sporadic", "next": "r_logic_apps_consumption" },
+        { "label": "No, many workflows or steady load", "next": "r_logic_apps_standard" }
+      ]
+    },
+    "r_apim": {
+      "type": "result",
+      "title": "Azure API Management",
+      "summary": "Put API Management in front of the backends as the API facade. Choose the tier with the API Management tier decision tree.",
+      "why": [
+        "Consumer onboarding, subscriptions, quotas and a developer portal are gateway and management features",
+        "Policies handle authentication, rate limits, transformation and backend routing consistently across APIs",
+        "It can also act as an AI gateway and expose APIs as MCP servers"
+      ],
+      "tradeoffs": [
+        "An extra hop and a critical shared dependency with its own cost",
+        "Policies can accumulate business logic if nobody guards against it"
+      ],
+      "watch": [
+        "API Management has no web application firewall. Add Application Gateway or Front Door for internet exposure",
+        "The network model depends on the tier. Decide tier and isolation together",
+        "Deploy configuration through a pipeline. The v2 tiers have no backup and restore"
+      ],
+      "alternatives": [
+        { "name": "Platform ingress only", "when": "There are few APIs, known consumers and no need for quotas or transformation." },
+        { "name": "Azure API Center", "when": "You need an inventory and governance of APIs at design time, alongside or without a gateway." }
+      ],
+      "links": [
+        { "text": "API Management feature comparison", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-features" },
+        { "text": "API gateways in microservices", "url": "https://learn.microsoft.com/en-us/azure/architecture/microservices/design/gateway" }
+      ],
+      "guide": "integration"
+    },
+    "r_platform_ingress": {
+      "type": "result",
+      "title": "No API gateway: use platform ingress",
+      "summary": "Use Application Gateway, Azure Front Door, Container Apps ingress or an AKS ingress controller, with built-in authentication on the compute platform.",
+      "why": [
+        "Routing, TLS termination, web application firewall and token validation do not need an API management product",
+        "Microsoft's guidance is to prefer built-in platform offerings when they meet requirements"
+      ],
+      "tradeoffs": [
+        "No developer portal, subscriptions, per-consumer quotas or central policy layer",
+        "Cross-cutting concerns are implemented per service"
+      ],
+      "watch": [
+        "Do not use Azure Functions Proxies as a facade. It is a legacy feature",
+        "Revisit the decision when the number of APIs or external consumers grows",
+        "Use the load balancing guidance to choose between Application Gateway and Front Door"
+      ],
+      "alternatives": [
+        { "name": "Azure API Management Basic v2 or Consumption", "when": "You want a light gateway now with room to add governance later." }
+      ],
+      "links": [
+        { "text": "API gateways in microservices", "url": "https://learn.microsoft.com/en-us/azure/architecture/microservices/design/gateway" },
+        { "text": "Container Apps ingress overview", "url": "https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview" }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fabric_data_factory": {
+      "type": "result",
+      "title": "Data Factory in Microsoft Fabric",
+      "summary": "Build pipelines, Dataflow Gen2 and copy jobs in Fabric Data Factory so data movement lives with the analytics platform.",
+      "why": [
+        "Microsoft positions it as the next generation of Azure Data Factory and the starting point for new users",
+        "Pipelines share capacity, security and lineage with the rest of Fabric",
+        "Copy job and mirroring cover incremental and change data capture scenarios"
+      ],
+      "tradeoffs": [
+        "Capacity-based pricing instead of pay per activity",
+        "Some Azure Data Factory features, such as managed virtual network parity and SSIS runtime, differ or are still to be determined"
+      ],
+      "watch": [
+        "On-premises sources use the on-premises data gateway, not the self-hosted integration runtime",
+        "Existing factories can be mounted in Fabric as a first migration step",
+        "Check private networking requirements against current Fabric capabilities"
+      ],
+      "alternatives": [
+        { "name": "Azure Data Factory", "when": "You need managed virtual network isolation, the SSIS runtime or have no Fabric capacity." }
+      ],
+      "links": [
+        { "text": "Compare Fabric Data Factory and Azure Data Factory", "url": "https://learn.microsoft.com/en-us/fabric/data-factory/compare-fabric-data-factory-and-azure-data-factory" }
+      ],
+      "guide": "analytics"
+    },
+    "r_azure_data_factory": {
+      "type": "result",
+      "title": "Azure Data Factory",
+      "summary": "Use Azure Data Factory pipelines with copy activities and mapping data flows for scheduled bulk data movement between stores.",
+      "why": [
+        "Built for data sets: parallel copy, partitioned reads and data transformations",
+        "Managed virtual network with managed private endpoints, and a self-hosted integration runtime for on-premises sources",
+        "Pay-as-you-go platform service with no announced retirement"
+      ],
+      "tradeoffs": [
+        "Not a workflow engine for record-level business processes",
+        "Microsoft's new investment is weighted towards Data Factory in Fabric"
+      ],
+      "watch": [
+        "Make the self-hosted integration runtime highly available with several nodes",
+        "Pipelines full of web activities and branching belong in Logic Apps or Durable Functions",
+        "Plan how the factory would move to Fabric if the analytics platform does"
+      ],
+      "alternatives": [
+        { "name": "Data Factory in Microsoft Fabric", "when": "The organization is standardizing analytics on Fabric." },
+        { "name": "Azure Logic Apps", "when": "The unit of work is one business document or event, not a data set." }
+      ],
+      "links": [
+        { "text": "Azure Data Factory introduction", "url": "https://learn.microsoft.com/en-us/azure/data-factory/introduction" }
+      ],
+      "guide": "analytics"
+    },
+    "r_logic_apps_b2b": {
+      "type": "result",
+      "title": "Azure Logic Apps Standard with an integration account",
+      "summary": "Use Logic Apps Standard workflows with a linked integration account for partners, agreements, schemas and maps.",
+      "why": [
+        "Built-in operations for AS2, X12, EDIFACT and XML processing",
+        "The integration account stores trading partner artifacts and certificates",
+        "Logic Apps is Microsoft's named successor to BizTalk Server"
+      ],
+      "tradeoffs": [
+        "Integration account tier is an extra fixed cost",
+        "Complex maps and orchestrations need integration specialists"
+      ],
+      "watch": [
+        "Choose the integration account tier by number of agreements and artifacts",
+        "Plan certificate rotation with each partner",
+        "Use Service Bus between receive and processing stages so partner messages are not lost"
+      ],
+      "alternatives": [
+        { "name": "Azure Logic Apps Consumption with an integration account", "when": "Volume is low and public endpoints are acceptable." },
+        { "name": "BizTalk Server 2020", "when": "Only for existing estates. It is the final release, so plan migration." }
+      ],
+      "links": [
+        { "text": "Integration accounts", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/enterprise-integration/create-integration-account" },
+        { "text": "BizTalk Server migration overview", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/biztalk-server-migration-overview" }
+      ],
+      "guide": "integration"
+    },
+    "r_power_automate": {
+      "type": "result",
+      "title": "Power Automate",
+      "summary": "Use Power Automate for flows that business users build and own around Microsoft 365 and line-of-business SaaS applications.",
+      "why": [
+        "Designed for business users and citizen developers",
+        "Licensed per user and governed in the Power Platform admin center",
+        "Uses the same connector ecosystem as Logic Apps"
+      ],
+      "tradeoffs": [
+        "Governed by Power Platform controls, not Azure role-based access control, policy or virtual networks",
+        "Lifecycle management differs from Azure pipelines"
+      ],
+      "watch": [
+        "Apply data loss prevention policies to connectors",
+        "Flows that become business critical should move to Logic Apps. Microsoft documents a migration path",
+        "Check ownership so a flow does not depend on one person's account"
+      ],
+      "alternatives": [
+        { "name": "Azure Logic Apps Consumption", "when": "IT owns the workflow and wants Azure monitoring, source control and managed identity." }
+      ],
+      "links": [
+        { "text": "Integration and automation platform options in Azure", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-compare-logic-apps-ms-flow-webjobs" },
+        { "text": "Migrate from Power Automate to Logic Apps", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/power-automate-migration" }
+      ],
+      "guide": "integration"
+    },
+    "r_logic_apps_hybrid": {
+      "type": "result",
+      "title": "Azure Logic Apps Standard, hybrid deployment",
+      "summary": "Run Standard workflows on your own Azure Arc-enabled Kubernetes cluster with the Container Apps extension, managed from Azure.",
+      "why": [
+        "Workflow execution and data stay on infrastructure you control",
+        "Same designer, runtime and built-in connectors as Standard in Azure"
+      ],
+      "tradeoffs": [
+        "You operate the Kubernetes cluster, a SQL database for state and an SMB share for artifacts",
+        "Partially connected, not air-gapped: the management plane stays in Azure",
+        "Deployment slots and managed identity authentication for connectors are not supported"
+      ],
+      "watch": [
+        "Available in a limited set of regions",
+        "Billed per vCPU, plus your own infrastructure and SQL license",
+        "Design high availability for the cluster, database and file share yourself"
+      ],
+      "alternatives": [
+        { "name": "Azure Logic Apps Standard in Azure", "when": "Private connectivity from Azure to on-premises systems is enough." }
+      ],
+      "links": [
+        { "text": "Hybrid deployment requirements", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/set-up-standard-workflows-hybrid-deployment-requirements" }
+      ],
+      "guide": "integration"
+    },
+    "r_logic_apps_standard": {
+      "type": "result",
+      "title": "Azure Logic Apps Standard (Workflow Service Plan)",
+      "summary": "Use single-tenant Logic Apps Standard on a Workflow Service Plan, with virtual network integration and private endpoints where required.",
+      "why": [
+        "Supports virtual network integration for outbound calls and private endpoints for inbound",
+        "Many stateful and stateless workflows deploy together in one app with local development",
+        "Built-in connectors run in process and can reach private resources without a gateway"
+      ],
+      "tradeoffs": [
+        "The hosting plan has an always-on cost",
+        "More to operate than Consumption: plan sizing, storage account and deployment pipeline"
+      ],
+      "watch": [
+        "Managed connectors still run in shared Microsoft infrastructure outside your virtual network",
+        "Zone redundancy must be enabled when the plan is created and needs at least two instances",
+        "Stateless workflows keep no run history and cannot use managed connector triggers",
+        "Choose App Service Environment v3 hosting only if you already need that isolation level"
+      ],
+      "alternatives": [
+        { "name": "Azure Logic Apps Consumption", "when": "There are few workflows, low volume and no private networking requirement." },
+        { "name": "Durable Functions", "when": "Developers own the process and prefer orchestration in code." }
+      ],
+      "links": [
+        { "text": "Consumption and Standard compared", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/single-tenant-overview-compare" },
+        { "text": "Secure Standard workflows with private endpoints", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/secure-single-tenant-workflow-virtual-network-private-endpoint" }
+      ],
+      "guide": "integration"
+    },
+    "r_logic_apps_consumption": {
+      "type": "result",
+      "title": "Azure Logic Apps Consumption",
+      "summary": "Use multitenant Logic Apps Consumption for a small number of low-volume workflows where public endpoints are acceptable.",
+      "why": [
+        "Pay per execution with nothing to size or run",
+        "Zone redundant automatically",
+        "Fastest path from idea to a working connector-based workflow"
+      ],
+      "tradeoffs": [
+        "No virtual network integration or private endpoints",
+        "One workflow per resource and no local debugging",
+        "Per-action billing becomes expensive for chatty loops or high volume"
+      ],
+      "watch": [
+        "On-premises systems are reachable only through the on-premises data gateway. Cluster it",
+        "Run data is replicated to the paired region",
+        "Secure the trigger endpoint and restrict inbound IP addresses"
+      ],
+      "alternatives": [
+        { "name": "Azure Logic Apps Standard", "when": "A private networking requirement appears or volume grows." },
+        { "name": "Power Automate", "when": "Business users own the flow." }
+      ],
+      "links": [
+        { "text": "Consumption and Standard compared", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/single-tenant-overview-compare" },
+        { "text": "Logic Apps limits and configuration", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config" }
+      ],
+      "guide": "integration"
+    },
+    "r_functions": {
+      "type": "result",
+      "title": "Azure Functions (Flex Consumption plan)",
+      "summary": "Use a function for a single piece of custom logic on an HTTP, queue, event or timer trigger. Flex Consumption is the recommended serverless plan for new apps.",
+      "why": [
+        "No orchestration state is needed, so a workflow engine adds nothing",
+        "Code-first with normal unit tests and source control",
+        "Flex Consumption supports virtual network integration and scales to zero"
+      ],
+      "tradeoffs": [
+        "Only about a dozen binding types. Other systems need client code",
+        "Chaining functions by hand recreates a workflow engine badly"
+      ],
+      "watch": [
+        "Make handlers idempotent. Triggers deliver at least once",
+        "The original Consumption plan is legacy, and its Linux option retires on 30 September 2028",
+        "Use the isolated worker model for .NET. In-process support has ended"
+      ],
+      "alternatives": [
+        { "name": "Durable Functions", "when": "Steps must be coordinated with state, waits or compensation." },
+        { "name": "Azure Logic Apps", "when": "The logic is mostly calls to systems with prebuilt connectors." }
+      ],
+      "links": [
+        { "text": "Azure Functions hosting options", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+      ],
+      "guide": "compute"
+    },
+    "r_durable_functions": {
+      "type": "result",
+      "title": "Durable Functions with the Durable Task Scheduler",
+      "summary": "Write the orchestration in code with Durable Functions, using the managed Durable Task Scheduler as the state backend.",
+      "why": [
+        "Stateful patterns in code: chaining, fan-out and fan-in, timers, human interaction and compensation",
+        "Developers keep unit tests, code review and their own language",
+        "Microsoft recommends the Durable Task Scheduler over the Azure Storage provider"
+      ],
+      "tradeoffs": [
+        "Orchestrator code must be deterministic, which constrains how it is written",
+        "Less visible to operations staff than a designer-based run history",
+        "Every external system needs code instead of a connector"
+      ],
+      "watch": [
+        "Plan versioning for in-flight orchestrations before the first production release",
+        "The Netherite storage provider reaches end of support on 31 March 2028",
+        "The Durable Task SDKs run the same model on Container Apps or AKS if Functions is not the host"
+      ],
+      "alternatives": [
+        { "name": "Azure Logic Apps Standard", "when": "Operations need visual run history or most steps are connector calls." }
+      ],
+      "links": [
+        { "text": "Durable Task storage providers", "url": "https://learn.microsoft.com/en-us/azure/durable-task/common/durable-task-storage-providers" },
+        { "text": "Integration and automation platform options in Azure", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-compare-logic-apps-ms-flow-webjobs" }
+      ],
+      "guide": "integration"
+    },
+    "r_event_grid": {
+      "type": "result",
+      "title": "Azure Event Grid",
+      "summary": "Publish events to Event Grid and let subscribers react with Functions, Logic Apps or webhooks. Route into Service Bus when the reaction must not be lost.",
+      "why": [
+        "Publishers do not need to know subscribers, so systems stay loosely coupled",
+        "Azure services already publish system events to it",
+        "Filtering and fan-out are built in"
+      ],
+      "tradeoffs": [
+        "Push delivery is best effort over a retry window, with no ordering",
+        "Flow across many subscribers is implicit and harder to trace than an orchestration"
+      ],
+      "watch": [
+        "Enable dead-lettering and monitor it",
+        "Push delivery cannot reach private endpoints",
+        "Use the messaging decision tree to choose the tier and delivery mode"
+      ],
+      "alternatives": [
+        { "name": "Azure Service Bus topic", "when": "Every subscriber must process every message, in order or transactionally." },
+        { "name": "Azure Logic Apps or Durable Functions", "when": "One team owns the whole process and needs to see its state." }
+      ],
+      "links": [
+        { "text": "Event Grid event handlers", "url": "https://learn.microsoft.com/en-us/azure/event-grid/event-handlers" },
+        { "text": "Choreography pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/choreography" }
+      ],
+      "guide": "messaging"
+    }
+  },
+  "sources": [
+    { "text": "Integration and automation platform options in Azure", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-compare-logic-apps-ms-flow-webjobs" },
+    { "text": "Logic Apps: Consumption and Standard compared", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/single-tenant-overview-compare" },
+    { "text": "Basic enterprise integration on Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/enterprise-integration/basic-enterprise-integration" }
+  ]
+}

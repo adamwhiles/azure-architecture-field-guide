@@ -1,0 +1,498 @@
+{
+  "id": "architecture-style",
+  "title": "Choose an architecture style",
+  "category": "architecture",
+  "summary": "From workload shape, team structure and operational maturity to an architecture style, including the modular monolith on a managed platform.",
+  "intro": "Use this tree at the start of a design, or when reviewing a proposal whose style looks heavier than the problem. It maps workload characteristics to the styles in the Azure Architecture Center. Know the team structure, the main processing shape and how mature delivery and operations are before you start.",
+  "assumptions": [
+    "Styles can be combined. A large solution often uses one style per subsystem, for example a web application with an event-driven ingestion path.",
+    "Modular monolith is not a named Azure Architecture Center style. It appears here as field experience built on Microsoft's guidance to prefer the simplest design that meets requirements.",
+    "The tree picks a style, not a product. Follow the linked guide pages to choose compute, messaging and data services."
+  ],
+  "start": "q_workload",
+  "nodes": {
+    "q_workload": {
+      "type": "question",
+      "text": "What is the workload mainly for?",
+      "help": "Pick the dominant shape. If the solution has several distinct subsystems, run the tree once per subsystem.",
+      "options": [
+        { "label": "Interactive application or API", "next": "q_existing" },
+        { "label": "Analytics over large data volumes", "next": "q_data_fit" },
+        { "label": "Compute-intensive jobs", "next": "q_coupling" },
+        { "label": "Ingesting or reacting to events", "next": "q_event_shape" }
+      ]
+    },
+    "q_existing": {
+      "type": "question",
+      "text": "Is this an existing layered application that must move to Azure with minimal code change?",
+      "help": "Minimal change means the same tiers, the same runtime and often the same operating system dependencies.",
+      "options": [
+        { "label": "Yes, migrate with minimal change", "next": "r_ntier_vm" },
+        { "label": "No, new build or open to refactoring", "next": "q_teams" }
+      ]
+    },
+    "q_teams": {
+      "type": "question",
+      "text": "How many teams need to release parts of the application on their own schedule?",
+      "help": "Independent deployment solves a coordination problem between teams. One team does not have that problem.",
+      "options": [
+        { "label": "One team, or teams that release together", "next": "q_background" },
+        { "label": "Several autonomous teams", "next": "q_boundaries" }
+      ]
+    },
+    "q_boundaries": {
+      "type": "question",
+      "text": "Are the domain boundaries (bounded contexts) well understood and stable?",
+      "help": "Moving a boundary inside one deployable is a refactoring. Moving it between services is a data migration.",
+      "options": [
+        { "label": "Yes, boundaries are clear", "next": "q_ops" },
+        { "label": "No, still learning the domain", "next": "r_modular_monolith" }
+      ]
+    },
+    "q_ops": {
+      "type": "question",
+      "text": "Is mature delivery and operations in place: automated pipelines, distributed tracing, on-call and container platform skills?",
+      "help": "The Architecture Center states that microservices need mature development and DevOps practices.",
+      "options": [
+        { "label": "Yes, already in place", "next": "q_interaction" },
+        { "label": "Not yet", "next": "r_modular_monolith" }
+      ]
+    },
+    "q_interaction": {
+      "type": "question",
+      "text": "How do the services mainly need to interact?",
+      "options": [
+        { "label": "Mostly request-response APIs", "next": "r_microservices" },
+        { "label": "Mostly asynchronous events", "next": "r_microservices_events" }
+      ]
+    },
+    "q_background": {
+      "type": "question",
+      "text": "Does the application have long-running, CPU-heavy or bursty background work?",
+      "help": "Examples: report generation, media processing, imports, calls to slow third-party systems.",
+      "options": [
+        { "label": "Yes", "next": "q_domain" },
+        { "label": "No, mostly request-response", "next": "q_divergent" }
+      ]
+    },
+    "q_domain": {
+      "type": "question",
+      "text": "How complex is the business domain?",
+      "help": "Complex means many business rules and several distinct functional areas that will keep changing.",
+      "options": [
+        { "label": "Relatively simple", "next": "r_web_queue_worker" },
+        { "label": "Complex, several functional areas", "next": "r_modular_monolith" }
+      ]
+    },
+    "q_divergent": {
+      "type": "question",
+      "text": "Does one part of the application have a clearly different scale, technology or availability need from the rest?",
+      "help": "For example a public search endpoint with far more traffic than the back office, or a component that needs GPUs.",
+      "options": [
+        { "label": "No, the parts are similar", "next": "r_modular_monolith" },
+        { "label": "Yes, one or two parts differ", "next": "r_monolith_plus_services" }
+      ]
+    },
+    "q_data_fit": {
+      "type": "question",
+      "text": "Can an operational database with a read replica or a single warehouse handle the data volume and variety?",
+      "help": "Big data styles pay off when volume, velocity or variety exceed what a traditional database handles well.",
+      "options": [
+        { "label": "Yes, comfortably", "next": "r_operational_reporting" },
+        { "label": "No, too large or too varied", "next": "q_data_latency" }
+      ]
+    },
+    "q_data_latency": {
+      "type": "question",
+      "text": "How quickly must results be available after data arrives?",
+      "options": [
+        { "label": "Hours, or on a schedule", "next": "r_big_data_batch" },
+        { "label": "Seconds to minutes", "next": "r_big_data_realtime" }
+      ]
+    },
+    "q_coupling": {
+      "type": "question",
+      "text": "Can the job be split into independent tasks, or must tasks exchange data at high speed while they run?",
+      "help": "Independent tasks: rendering frames, risk simulations, parameter sweeps. Tightly coupled: fluid dynamics, weather models and other message passing workloads.",
+      "options": [
+        { "label": "Independent tasks", "next": "r_big_compute_batch" },
+        { "label": "Tightly coupled tasks", "next": "r_big_compute_hpc" }
+      ]
+    },
+    "q_event_shape": {
+      "type": "question",
+      "text": "What does the event flow look like?",
+      "help": "Work items are commands for one consumer. Business events are facts several subscribers care about. Streams are continuous, ordered and high volume.",
+      "options": [
+        { "label": "Work items for one consumer", "next": "r_web_queue_worker" },
+        { "label": "Business events, several subscribers", "next": "r_event_pubsub" },
+        { "label": "High-volume streams or telemetry", "next": "r_event_streaming" }
+      ]
+    },
+    "r_ntier_vm": {
+      "type": "result",
+      "title": "N-tier on virtual machines",
+      "summary": "Keep the layered structure and rehost each tier on Azure Virtual Machine Scale Sets with load balancers between tiers. This is the lowest-change route for an existing layered application.",
+      "why": [
+        "The application already has tiers and the requirement is minimal code change.",
+        "N-tier maps naturally to subnets, network security groups and load balancers, and is familiar to teams new to cloud design.",
+        "It works for applications that span on-premises and Azure during migration."
+      ],
+      "tradeoffs": [
+        "You operate operating systems, patching and scaling yourself, and you carry the monolithic release cycle into Azure.",
+        "Tiers cannot evolve or scale by feature, only as a whole tier."
+      ],
+      "watch": [
+        "Spread each tier across availability zones and avoid a single virtual machine in any tier.",
+        "A middle tier that only passes database calls through adds latency and cost without value.",
+        "Microsoft guidance is to use virtual machines only when migrating with minimal refactoring. Plan the later move to managed services."
+      ],
+      "alternatives": [
+        { "name": "N-tier on managed services", "when": "You can change deployment but not design: host the web and API tiers on App Service or Azure Container Apps with a managed database." },
+        { "name": "Modular monolith on a managed platform", "when": "You are willing to refactor the code base while keeping one deployable." }
+      ],
+      "links": [
+        { "text": "N-tier architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/n-tier" }
+      ],
+      "guide": "architecture-styles"
+    },
+    "r_web_queue_worker": {
+      "type": "result",
+      "title": "Web-queue-worker on managed services",
+      "summary": "A web front end that handles requests, a queue, and a worker that does the slow or heavy work. Host it on App Service or Azure Container Apps with Azure Functions or a container job as the worker and Service Bus or Queue Storage between them.",
+      "why": [
+        "The domain is relatively simple but some work is too slow or bursty to run inside a request.",
+        "The queue levels load and lets the front end and the worker scale independently.",
+        "It uses managed services end to end, so one team can run it."
+      ],
+      "tradeoffs": [
+        "Without internal structure the front end and the worker each tend to grow into a large monolith.",
+        "Asynchronous work means eventual consistency for the user: the request is accepted before the result exists."
+      ],
+      "watch": [
+        "Make the worker idempotent and plan for poison messages and dead-letter handling.",
+        "Front end and worker often share data schemas or code, which couples their releases.",
+        "Choose the queue deliberately: Service Bus for ordering, sessions, transactions and dead-lettering, Queue Storage for simple high-volume queues."
+      ],
+      "alternatives": [
+        { "name": "Modular monolith on a managed platform", "when": "The domain is complex enough to need enforced module boundaries inside the front end and worker." },
+        { "name": "Event-driven publish-subscribe", "when": "Several independent consumers need the same event, not one worker." }
+      ],
+      "links": [
+        { "text": "Web-queue-worker architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/web-queue-worker" }
+      ],
+      "guide": "architecture-styles"
+    },
+    "r_modular_monolith": {
+      "type": "result",
+      "title": "Modular monolith on a managed platform",
+      "summary": "One deployable with enforced internal module boundaries, each module owning its own schema, hosted on App Service or Azure Container Apps with a managed database. Add a queue and a worker for slow work. This is a legitimate target architecture, not a stepping stone you must leave.",
+      "why": [
+        "The answers show one team, unclear domain boundaries or operations that are not yet ready for a distributed system.",
+        "Module boundaries can move by refactoring while the domain is still being learned.",
+        "A stateless monolith on a managed platform scales out horizontally, keeps transactions simple and has low fixed cost."
+      ],
+      "tradeoffs": [
+        "Modules cannot be deployed or scaled independently, so every release ships the whole application.",
+        "Boundaries are held by discipline and tooling, not by the network. Without enforcement the design decays."
+      ],
+      "watch": [
+        "Enforce boundaries: no cross-module table access, communication through defined interfaces or in-process events.",
+        "Keep the application stateless so it can scale out and deploy with slots or revisions.",
+        "If several teams share the code base, agree ownership per module and protect the release pipeline from becoming a bottleneck."
+      ],
+      "alternatives": [
+        { "name": "Microservices", "when": "Several teams need independent releases, boundaries are stable and platform operations are mature." },
+        { "name": "Modular monolith plus extracted services", "when": "One module later needs its own scale, technology or release cadence. Extract it with the strangler fig pattern." }
+      ],
+      "links": [
+        { "text": "Architecture styles overview", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/" },
+        { "text": "Reliability design review checklist (RE:01 simplicity)", "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/checklist" }
+      ],
+      "guide": "architecture-styles"
+    },
+    "r_monolith_plus_services": {
+      "type": "result",
+      "title": "Modular monolith plus one or two extracted services",
+      "summary": "Keep the core as a modular monolith on App Service or Azure Container Apps and run only the part with a different scale, technology or availability profile as a separate service with its own data store.",
+      "why": [
+        "One team owns the application, so full microservices would add cost without solving a coordination problem.",
+        "A part with a clearly different profile benefits from its own scaling, hosting or release cadence.",
+        "It limits distributed-system complexity to the place where it pays for itself."
+      ],
+      "tradeoffs": [
+        "You now run a small distributed system: network calls, partial failure and two deployment pipelines.",
+        "Data owned by the extracted service is no longer in the same transaction as the core."
+      ],
+      "watch": [
+        "Give the extracted service its own data store. Sharing the database recreates the coupling.",
+        "Prefer asynchronous messaging between the core and the service where the user does not need an immediate answer.",
+        "Resist extracting further services until a concrete need appears."
+      ],
+      "alternatives": [
+        { "name": "Modular monolith only", "when": "The different profile can be met by scaling the whole application out." },
+        { "name": "Microservices", "when": "More teams join and several modules need independent releases." }
+      ],
+      "links": [
+        { "text": "Architecture styles overview", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/" }
+      ],
+      "guide": "architecture-styles"
+    },
+    "r_microservices": {
+      "type": "result",
+      "title": "Microservices on AKS or Azure Container Apps",
+      "summary": "Small services aligned to bounded contexts, each with its own data store and pipeline, behind an API gateway. Host on Azure Kubernetes Service when you need full Kubernetes control, or Azure Container Apps for a managed option.",
+      "why": [
+        "Several autonomous teams need to release independently.",
+        "Domain boundaries are understood, so services can own their data.",
+        "Delivery and operations are mature enough to run a distributed system."
+      ],
+      "tradeoffs": [
+        "You give up simplicity, strong cross-service consistency, easy debugging and low fixed cost.",
+        "Every service needs its own pipeline, observability, security posture and on-call ownership."
+      ],
+      "watch": [
+        "Avoid chatty synchronous call chains. Latency and availability multiply across hops.",
+        "No shared database between services. Use sagas or compensating actions for cross-service business transactions.",
+        "Standardize cross-cutting concerns such as authentication, retries, telemetry and service-to-service encryption on the platform."
+      ],
+      "alternatives": [
+        { "name": "Modular monolith on a managed platform", "when": "You cannot name the teams that need autonomy or the modules that need different scale." },
+        { "name": "Event-driven microservices", "when": "Most interactions can be asynchronous and several services react to the same facts." }
+      ],
+      "links": [
+        { "text": "Microservices architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/microservices" }
+      ],
+      "guide": "containers"
+    },
+    "r_microservices_events": {
+      "type": "result",
+      "title": "Event-driven microservices",
+      "summary": "Microservices that communicate mainly by publishing and consuming events, using Service Bus topics for business messaging, Event Grid for discrete event routing and Event Hubs for streams, with APIs only where a caller needs an immediate answer.",
+      "why": [
+        "Autonomous teams and clear boundaries justify microservices.",
+        "Asynchronous events remove runtime coupling, so one slow or failed service does not block the others.",
+        "New consumers can subscribe without changing producers."
+      ],
+      "tradeoffs": [
+        "Eventual consistency becomes the norm and end-to-end flows are harder to trace and test.",
+        "You add a messaging platform that is itself a critical dependency with its own capacity, ordering and failover design."
+      ],
+      "watch": [
+        "Design consumers to be idempotent and to tolerate duplicates and out-of-order delivery.",
+        "Treat event schemas as contracts with versioning.",
+        "Use correlation identifiers and distributed tracing from the first release.",
+        "Publishing an event and updating a database atomically needs a pattern such as the transactional outbox."
+      ],
+      "alternatives": [
+        { "name": "Microservices with request-response", "when": "Users need immediate, consistent answers for most operations." },
+        { "name": "Modular monolith with in-process events", "when": "The teams release together and the decoupling is needed only in code." }
+      ],
+      "links": [
+        { "text": "Event-driven architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/event-driven" },
+        { "text": "Microservices architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/microservices" }
+      ],
+      "guide": "messaging"
+    },
+    "r_event_pubsub": {
+      "type": "result",
+      "title": "Event-driven architecture with publish-subscribe",
+      "summary": "Producers publish business events to a broker and each subscriber receives its own copy. Use Azure Event Grid for discrete event routing or Service Bus topics when subscribers need queue semantics, with Azure Functions or containers as consumers.",
+      "why": [
+        "Several subsystems must react to the same events.",
+        "Producers and consumers can scale, deploy and fail independently.",
+        "Adding a new subscriber does not change the producer."
+      ],
+      "tradeoffs": [
+        "No built-in replay of past events in a pure publish-subscribe model, and business transactions become eventually consistent.",
+        "Flow of control is implicit, so understanding what happens after an event needs good documentation and tracing."
+      ],
+      "watch": [
+        "Delivery is typically at least once. Consumers must be idempotent.",
+        "Do not assume ordering unless the chosen service and configuration guarantee it.",
+        "Keep event payloads small and stable, and decide between notification events and events that carry state."
+      ],
+      "alternatives": [
+        { "name": "Event streaming with Event Hubs", "when": "Volume is high, consumers need replay, or processing is windowed or stateful." },
+        { "name": "Web-queue-worker", "when": "Each message is a work item for a single consumer." }
+      ],
+      "links": [
+        { "text": "Event-driven architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/event-driven" }
+      ],
+      "guide": "messaging"
+    },
+    "r_event_streaming": {
+      "type": "result",
+      "title": "Event-driven architecture with event streaming",
+      "summary": "Events are written to an ordered, durable log and consumers read at their own pace. Use Azure Event Hubs for ingestion, including its Kafka endpoint, IoT Hub for device connectivity, and Azure Stream Analytics or Fabric Real-Time Intelligence for windowed and complex event processing.",
+      "why": [
+        "High volume and velocity, as in telemetry and device data.",
+        "Consumers can replay the stream and new consumers can start from an earlier position.",
+        "Supports real-time processing with pattern matching and aggregation over time windows."
+      ],
+      "tradeoffs": [
+        "Capacity is provisioned and partition count shapes parallelism and ordering, so sizing decisions are harder to change later.",
+        "Stream processing logic, checkpointing and late-arriving data add engineering and operational complexity."
+      ],
+      "watch": [
+        "Ordering is per partition. Choose the partition key with care.",
+        "Plan retention, checkpoint storage and consumer lag monitoring.",
+        "Decide early how the stream lands in long-term storage for batch analysis."
+      ],
+      "alternatives": [
+        { "name": "Publish-subscribe with Event Grid", "when": "Events are discrete, lower volume and need routing more than replay." },
+        { "name": "Big data architecture with real-time path", "when": "The main goal is analytics over the combined real-time and historical data." }
+      ],
+      "links": [
+        { "text": "Event-driven architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/event-driven" }
+      ],
+      "guide": "messaging"
+    },
+    "r_operational_reporting": {
+      "type": "result",
+      "title": "Stay with operational data stores and reporting",
+      "summary": "The data does not need a big data architecture. Keep it in the operational database, offload reporting to a read replica or a modest warehouse, and build reports with Power BI.",
+      "why": [
+        "Volume and variety are within what a managed relational or document database handles.",
+        "It avoids the cost and skills of a distributed data platform that the workload would not use.",
+        "Fewer moving parts means fresher data and simpler governance."
+      ],
+      "tradeoffs": [
+        "Headroom is limited. Sustained growth in volume, sources or data types will force a redesign later.",
+        "Heavy analytical queries can still compete with transactional load unless reporting is isolated."
+      ],
+      "watch": [
+        "Isolate reporting queries from the transactional path with a replica or a scheduled copy.",
+        "Revisit the decision when new data sources or machine learning needs appear."
+      ],
+      "alternatives": [
+        { "name": "Big data architecture, batch", "when": "Data outgrows the database or you need to combine many structured and unstructured sources." }
+      ],
+      "links": [
+        { "text": "Big data architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/big-data" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_big_data_batch": {
+      "type": "result",
+      "title": "Big data architecture, batch lakehouse",
+      "summary": "Ingest raw data into a data lake, transform it on a schedule with a distributed engine and serve curated data for analysis. On Azure this is typically a lakehouse on Microsoft Fabric or Azure Databricks over OneLake or Azure Data Lake Storage, with Power BI on top.",
+      "why": [
+        "Volume or variety exceeds what a traditional database handles.",
+        "Results are needed on a schedule, so batch processing is simpler and cheaper than streaming.",
+        "Storage and compute scale separately and raw data is kept for reprocessing."
+      ],
+      "tradeoffs": [
+        "Results are only as fresh as the last batch run.",
+        "Needs data engineering skills, data governance and cost control for distributed compute."
+      ],
+      "watch": [
+        "Partition data and files for parallel processing.",
+        "Orchestrate, monitor and make pipelines rerunnable.",
+        "Apply access control and scrub sensitive data early in the pipeline.",
+        "Pause or scale down compute that is not in use."
+      ],
+      "alternatives": [
+        { "name": "Big data architecture with real-time path", "when": "Some results are needed within seconds or minutes." },
+        { "name": "Operational database with reporting", "when": "Data volumes are modest." }
+      ],
+      "links": [
+        { "text": "Big data architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/big-data" }
+      ],
+      "guide": "analytics"
+    },
+    "r_big_data_realtime": {
+      "type": "result",
+      "title": "Big data architecture with a real-time path",
+      "summary": "Add stream ingestion and stream processing next to the batch path: Azure Event Hubs or IoT Hub for ingestion, Fabric Real-Time Intelligence or Azure Stream Analytics for processing, and the lake for history and reprocessing.",
+      "why": [
+        "Data must be acted on as it is generated.",
+        "Historical data is still needed for accurate, complete analysis and model training.",
+        "One ingestion layer can feed both the real-time and the batch paths."
+      ],
+      "tradeoffs": [
+        "Two processing paths, or a single streaming path that handles everything, both raise complexity and skills requirements.",
+        "Always-on stream processing costs more than scheduled batch."
+      ],
+      "watch": [
+        "Decide how real-time and batch results are reconciled so the two do not disagree.",
+        "Handle late and out-of-order events explicitly.",
+        "Size ingestion partitions and throughput for peak, not average."
+      ],
+      "alternatives": [
+        { "name": "Batch lakehouse only", "when": "Freshness of hours is acceptable." },
+        { "name": "Event streaming", "when": "The goal is to trigger application behavior, not to analyze data." }
+      ],
+      "links": [
+        { "text": "Big data architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/big-data" }
+      ],
+      "guide": "analytics"
+    },
+    "r_big_compute_batch": {
+      "type": "result",
+      "title": "Big compute with Azure Batch",
+      "summary": "Split the job into independent tasks and run them across a pool of virtual machines that scales with the queue. Azure Batch provides pools, scheduling and autoscale as a managed service.",
+      "why": [
+        "The work divides into tasks that do not need to talk to each other.",
+        "Capacity can scale to many cores for the job and back to zero afterwards.",
+        "Batch removes the need to operate scheduler software."
+      ],
+      "tradeoffs": [
+        "You design for task failure, retries and result collection yourself.",
+        "Large runs depend on regional quota and capacity being available when you need it."
+      ],
+      "watch": [
+        "Spot virtual machines cut cost for interruptible tasks but can be evicted. Make tasks restartable.",
+        "Request core quota well before the first large run.",
+        "Move input and output data efficiently. Storage throughput is often the real bottleneck."
+      ],
+      "alternatives": [
+        { "name": "Tightly coupled high-performance computing", "when": "Tasks must exchange data at high speed during the run." },
+        { "name": "Azure CycleCloud", "when": "You need a specific scheduler such as Slurm or alignment with an existing on-premises cluster." }
+      ],
+      "links": [
+        { "text": "Big compute architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/big-compute" },
+        { "text": "High-performance computing on Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/topics/high-performance-computing" }
+      ],
+      "guide": "compute"
+    },
+    "r_big_compute_hpc": {
+      "type": "result",
+      "title": "Big compute on HPC virtual machines with RDMA",
+      "summary": "Run tightly coupled jobs on high-performance computing virtual machine sizes with InfiniBand networking, managed by Azure CycleCloud with your scheduler of choice, or by Azure Batch where its model fits.",
+      "why": [
+        "Tasks exchange intermediate results at high speed, which needs low-latency, high-throughput networking between nodes.",
+        "HPC virtual machine families provide remote direct memory access over InfiniBand for this pattern.",
+        "CycleCloud keeps familiar schedulers and workflows when moving or bursting from on-premises clusters."
+      ],
+      "tradeoffs": [
+        "Specialized virtual machine sizes are available in fewer regions and need quota planning.",
+        "You operate the scheduler and cluster configuration, and cost is high while the cluster runs."
+      ],
+      "watch": [
+        "Confirm region availability and quota for the required sizes before committing to a design.",
+        "Tightly coupled jobs tolerate interruption poorly. Checkpoint long runs.",
+        "Plan a parallel file system or high-throughput storage that matches the job."
+      ],
+      "alternatives": [
+        { "name": "Azure Batch", "when": "The work can be restructured into independent tasks." },
+        { "name": "Azure CycleCloud Workspace for Slurm", "when": "You want a ready-to-deploy Slurm environment." }
+      ],
+      "links": [
+        { "text": "Big compute architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/big-compute" },
+        { "text": "Azure CycleCloud overview", "url": "https://learn.microsoft.com/en-us/azure/cyclecloud/overview" }
+      ],
+      "guide": "compute"
+    }
+  },
+  "sources": [
+    { "text": "Architecture styles", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/" },
+    { "text": "N-tier architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/n-tier" },
+    { "text": "Web-queue-worker architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/web-queue-worker" },
+    { "text": "Microservices architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/microservices" },
+    { "text": "Event-driven architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/event-driven" },
+    { "text": "Big data architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/big-data" },
+    { "text": "Big compute architecture style", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/big-compute" },
+    { "text": "High-performance computing on Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/topics/high-performance-computing" }
+  ]
+}

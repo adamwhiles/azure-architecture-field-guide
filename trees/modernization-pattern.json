@@ -1,0 +1,482 @@
+{
+  "id": "modernization-pattern",
+  "title": "Choose a modernization pattern",
+  "category": "architecture",
+  "summary": "Decide how to move or evolve a legacy system: rehost, replatform, replace, strangle it incrementally, or wrap it with a gateway, translation layer, bridge or sidecar.",
+  "intro": "Use this tree when a team proposes to migrate, modernize or integrate with an existing system. Start from the business driver, because the cheapest option that meets it is usually the right one. Large programs combine several results: for example rehost first, then put a facade in front and strangle the system over time.",
+  "assumptions": [
+    "The legacy system has business value and will not simply be retired or replaced by a software as a service product.",
+    "The target is Azure, and the team can deploy a gateway or integration component in front of or beside the legacy system.",
+    "Modular monolith is included as field experience. It is not an Azure Architecture Center catalog pattern."
+  ],
+  "start": "q_driver",
+  "nodes": {
+    "q_driver": {
+      "type": "question",
+      "text": "What is the main driver for the change?",
+      "help": "Pick the driver the business is paying for. If there are several, run the tree for each and sequence the results.",
+      "options": [
+        { "label": "Exit the data center with no functional change", "next": "q_platform_fit" },
+        { "label": "Replace or restructure the system over time", "next": "q_intercept" },
+        { "label": "New systems must integrate with a legacy that stays", "next": "q_integration_style" },
+        { "label": "Client apps need a better API in front of it", "next": "q_clients" },
+        { "label": "Add security, telemetry or resilience without code changes", "next": "q_crosscut_where" }
+      ]
+    },
+    "q_platform_fit": {
+      "type": "question",
+      "text": "Does the system run as it is on a supported operating system and stack, and is running it unchanged enough for the goal?",
+      "help": "Unsupported operating systems, licensing terms and hardware dependencies can rule out a pure move. A deadline such as a data center lease usually favors the smallest change.",
+      "options": [
+        { "label": "Yes, move it as it is", "next": "r_rehost" },
+        { "label": "Small changes to use managed services are fine", "next": "r_replatform" }
+      ]
+    },
+    "q_intercept": {
+      "type": "question",
+      "text": "Can requests to the legacy system be intercepted at an entry point such as an HTTP endpoint, an API or a message channel?",
+      "help": "Incremental replacement needs a place to redirect traffic. Thick clients that connect straight to the database, or callers you cannot repoint, make interception hard.",
+      "options": [
+        { "label": "Yes, there is an entry point to intercept", "next": "q_size" },
+        { "label": "No, callers reach it directly", "next": "q_independent" }
+      ]
+    },
+    "q_size": {
+      "type": "question",
+      "text": "Is the system small and well understood enough to replace in a single release?",
+      "help": "Consider the number of features, the integrations, the data migration and how much undocumented behavior the system has. Be honest about the last one.",
+      "options": [
+        { "label": "Yes, small and well understood", "next": "r_rewrite_cutover" },
+        { "label": "No, large, critical or poorly understood", "next": "r_strangler_fig" }
+      ]
+    },
+    "q_independent": {
+      "type": "question",
+      "text": "Do parts of the system need independent deployment or scaling, owned by separate teams?",
+      "help": "Independent services pay off when teams, release cadences or scaling profiles really differ. Without that, the split adds cost and no benefit.",
+      "options": [
+        { "label": "No, one team and one release train", "next": "r_modular_monolith" },
+        { "label": "Yes, separate teams or scaling needs", "next": "r_introduce_facade" }
+      ]
+    },
+    "q_integration_style": {
+      "type": "question",
+      "text": "How does the legacy system communicate with other systems?",
+      "help": "Look at what it exposes today, not at what you would like it to expose.",
+      "options": [
+        { "label": "APIs, files or direct database access", "next": "r_acl" },
+        { "label": "A message broker the new platform does not use", "next": "r_messaging_bridge" }
+      ]
+    },
+    "q_clients": {
+      "type": "question",
+      "text": "What is the main problem for the client applications?",
+      "help": "Ask the front-end teams. The answer is usually visible in a network trace of one screen loading.",
+      "options": [
+        { "label": "Too many calls per screen or task", "next": "r_gateway_aggregation" },
+        { "label": "Web, mobile and partners need different APIs", "next": "r_bff" },
+        { "label": "Many endpoints that change as services move", "next": "r_gateway_routing" }
+      ]
+    },
+    "q_crosscut_where": {
+      "type": "question",
+      "text": "Where does the capability need to apply?",
+      "help": "Inbound concerns at the network boundary belong in a gateway. Concerns that apply to each instance, such as outbound call policy or log shipping, belong beside the instance.",
+      "options": [
+        { "label": "Inbound at the edge: TLS, sign-in, firewall, limits", "next": "r_gateway_offloading" },
+        { "label": "Per instance: outbound calls, logging, agents", "next": "q_mesh" }
+      ]
+    },
+    "q_mesh": {
+      "type": "question",
+      "text": "Does the hosting platform already provide the capability?",
+      "help": "Examples: a service mesh for mutual TLS and traffic policy, Dapr for retries and service invocation, or built-in authentication and logging features of the application platform.",
+      "options": [
+        { "label": "Yes, the platform or a mesh provides it", "next": "r_platform_feature" },
+        { "label": "No, a custom helper is needed", "next": "r_sidecar_ambassador" }
+      ]
+    },
+    "r_rehost": {
+      "type": "result",
+      "title": "Rehost on Azure Virtual Machines or Azure VMware Solution",
+      "summary": "Move the system unchanged onto Azure infrastructure and modernize later if there is a reason to. Use Azure Migrate to assess and move servers, or Azure VMware Solution to keep a VMware estate intact.",
+      "why": [
+        "The goal is to leave the data center, not to change what the system does.",
+        "Rehosting is the fastest move with the least application risk."
+      ],
+      "tradeoffs": [
+        "You keep the operating system patching, scaling limits and operational model of the old system.",
+        "Cloud cost can be higher than expected for workloads that were sized for owned hardware."
+      ],
+      "watch": [
+        "Check operating system support, licensing terms and dependencies on on-premises services such as identity, file shares and batch schedulers.",
+        "Right-size from measured use, and plan availability zones and backup, which the old environment may have handled differently.",
+        "Record what modernization was deferred, with an owner, or the rehost becomes permanent by default."
+      ],
+      "alternatives": [
+        { "name": "Replatform", "when": "A managed database or application platform is within reach with small changes." },
+        { "name": "Retire or replace", "when": "The system has low value or a software as a service product covers the need." }
+      ],
+      "links": [
+        { "text": "Migration strategies in the Cloud Adoption Framework", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/migration/rationalization-strategies" },
+        { "text": "Azure Migrate overview", "url": "https://learn.microsoft.com/en-us/azure/migrate/migrate-services-overview" },
+        { "text": "Azure VMware Solution", "url": "https://learn.microsoft.com/en-us/azure/azure-vmware/introduction" }
+      ],
+      "guide": "compute"
+    },
+    "r_replatform": {
+      "type": "result",
+      "title": "Replatform onto managed application and database services",
+      "summary": "Keep the architecture but move the hosting to managed services with minimal code change: for example Azure App Service or containers for the application and Azure SQL Managed Instance for a SQL Server database.",
+      "why": [
+        "Small changes are acceptable and remove patching, backup and high availability work.",
+        "The design stays the same, so behavior risk is low compared with a rewrite."
+      ],
+      "tradeoffs": [
+        "Platform constraints can force changes in session state, local file use, scheduled tasks or installed components.",
+        "It does not fix structural problems such as tight coupling or a shared database."
+      ],
+      "watch": [
+        "Check each platform feature the system relies on against the target service before committing.",
+        "Containerizing an application does not by itself make it scalable or resilient.",
+        "Plan the data migration and the cutover window with the same care as the application move."
+      ],
+      "alternatives": [
+        { "name": "Rehost", "when": "The deadline or risk appetite allows no change at all." },
+        { "name": "Strangler Fig", "when": "The structure itself must change, not only the hosting." }
+      ],
+      "links": [
+        { "text": "Migration strategies in the Cloud Adoption Framework", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/migration/rationalization-strategies" },
+        { "text": "App Service overview", "url": "https://learn.microsoft.com/en-us/azure/app-service/overview" },
+        { "text": "Azure SQL Managed Instance overview", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/sql-managed-instance-paas-overview" }
+      ],
+      "guide": "compute"
+    },
+    "r_rewrite_cutover": {
+      "type": "result",
+      "title": "Replace in one release with a controlled cutover",
+      "summary": "Build the replacement, run it beside the old system, and switch traffic at the entry point with a blue-green or canary cutover and a tested rollback. Microsoft lists small, simple systems as a case where Strangler Fig is not worth it.",
+      "why": [
+        "The system is small and understood, so an incremental migration would cost more than it saves.",
+        "An interceptable entry point allows a reversible switch."
+      ],
+      "tradeoffs": [
+        "All the risk lands in one cutover, including the data migration.",
+        "The old system must stay runnable until the new one is proven."
+      ],
+      "watch": [
+        "Rehearse the data migration and the rollback before the cutover.",
+        "Compare outputs of old and new on real traffic where you can.",
+        "If scope grows during the build, stop and reconsider Strangler Fig."
+      ],
+      "alternatives": [
+        { "name": "Strangler Fig", "when": "The system is larger or less understood than first thought." }
+      ],
+      "links": [
+        { "text": "Strangler Fig pattern, when to use", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig" },
+        { "text": "Migration strategies in the Cloud Adoption Framework", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/migration/rationalization-strategies" }
+      ],
+      "guide": "operations"
+    },
+    "r_strangler_fig": {
+      "type": "result",
+      "title": "Strangler Fig behind a routing facade, with an Anti-Corruption Layer",
+      "summary": "Put a facade in front of the legacy system, move one capability at a time to new services, and shift routes as each is ready. Add an Anti-Corruption Layer wherever new services still call the legacy system, so its model does not leak into the new design.",
+      "why": [
+        "The system is too large or risky for one cutover, and it can keep running during the migration.",
+        "Requests can be intercepted, so users keep one interface while the back end changes.",
+        "Each increment is small, reversible and delivers value on its own."
+      ],
+      "tradeoffs": [
+        "Two systems run in parallel, possibly for years, with data shared or synchronized between them.",
+        "The facade is a new component that can become a bottleneck or single point of failure."
+      ],
+      "watch": [
+        "Decide how shared data is split and kept consistent before moving the first capability.",
+        "Set an end date and track the remaining legacy scope, or the migration stalls halfway.",
+        "The facade is commonly Azure API Management, Application Gateway or Azure Front Door routing rules. Keep business logic out of it.",
+        "Decide whether the facade and the translation layer are removed or kept when the migration ends."
+      ],
+      "alternatives": [
+        { "name": "Replace in one release", "when": "The system turns out to be small enough to switch at once." },
+        { "name": "Modular monolith first", "when": "Service boundaries are not yet clear enough to extract safely." }
+      ],
+      "links": [
+        { "text": "Strangler Fig pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig" },
+        { "text": "Anti-Corruption Layer pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/anti-corruption-layer" },
+        { "text": "Gateway Routing pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-routing" }
+      ],
+      "guide": "patterns"
+    },
+    "r_modular_monolith": {
+      "type": "result",
+      "title": "Modular monolith first",
+      "summary": "Restructure the system in place into modules with explicit interfaces and separate data ownership, still deployed as one unit. Extract a module into a service later only when a measured need appears. This is field experience, not a catalog pattern.",
+      "why": [
+        "One team and one release train gain little from separately deployed services.",
+        "Clean module boundaries are the prerequisite for any later extraction, and are cheaper to correct inside one codebase."
+      ],
+      "tradeoffs": [
+        "No independent scaling or deployment of parts.",
+        "Module boundaries erode unless they are enforced in code review or by tooling."
+      ],
+      "watch": [
+        "Give each module its own schema or tables and stop cross-module table access. A shared database is the hardest coupling to remove later.",
+        "Replatform the single deployable onto a managed host such as Azure App Service or Azure Container Apps to gain operational benefits now.",
+        "Write down the triggers that would justify extracting a service."
+      ],
+      "alternatives": [
+        { "name": "Introduce a facade, then Strangler Fig", "when": "Teams or scaling needs already differ enough to justify separate services." }
+      ],
+      "links": [
+        { "text": "Microservices architecture style, challenges and when to use", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/architecture-styles/microservices" },
+        { "text": "Use domain analysis to model microservices", "url": "https://learn.microsoft.com/en-us/azure/architecture/microservices/model/domain-analysis" }
+      ],
+      "guide": "architecture-styles"
+    },
+    "r_introduce_facade": {
+      "type": "result",
+      "title": "Introduce a facade first, then apply Strangler Fig",
+      "summary": "Create the missing interception point: put a gateway in front of the legacy system with Gateway Routing and move callers to it. Once traffic flows through the facade, extract capabilities incrementally.",
+      "why": [
+        "Strangler Fig is not suitable while requests cannot be intercepted.",
+        "A single endpoint lets services be split, moved or replaced without changing clients again."
+      ],
+      "tradeoffs": [
+        "Moving callers to the facade is a migration project in itself and delivers no new function.",
+        "The gateway adds a hop and must be highly available."
+      ],
+      "watch": [
+        "Clients that connect straight to the database need an API put in front of the data before anything else can move.",
+        "For database-centric systems, Microsoft notes that the database itself can send messages to new services without changing the application code.",
+        "Block direct access to the legacy system once callers have moved, or the facade will be bypassed."
+      ],
+      "alternatives": [
+        { "name": "Modular monolith first", "when": "The independence turns out not to be needed yet." },
+        { "name": "Anti-Corruption Layer only", "when": "The legacy system stays and only new consumers need a clean interface." }
+      ],
+      "links": [
+        { "text": "Gateway Routing pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-routing" },
+        { "text": "Strangler Fig pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig" }
+      ],
+      "guide": "integration"
+    },
+    "r_acl": {
+      "type": "result",
+      "title": "Anti-Corruption Layer with API Management and Functions",
+      "summary": "Put a translation layer between the new systems and the legacy one. In Microsoft's example Azure API Management handles exposure and protocol concerns and Azure Functions maps between the new domain model and the legacy model.",
+      "why": [
+        "The legacy system stays, and its data model, protocols or APIs should not shape the new services.",
+        "Translation in one place keeps legacy knowledge out of every consumer."
+      ],
+      "tradeoffs": [
+        "Adds latency and a component to scale, monitor and release.",
+        "The layer must track changes on both sides."
+      ],
+      "watch": [
+        "Keep it to translation. Business rules and orchestration do not belong in the layer.",
+        "Validate and sanitize input at this boundary, because the two sides may have different trust levels.",
+        "Use an asynchronous variant over Azure Service Bus, Event Grid or Event Hubs when the legacy system cannot take the new system's request rate.",
+        "Add correlation identifiers and tracing so translation failures can be diagnosed."
+      ],
+      "alternatives": [
+        { "name": "Direct integration", "when": "The two systems have no significant semantic differences." },
+        { "name": "Messaging Bridge", "when": "The only mismatch is the messaging infrastructure, not the message meaning." }
+      ],
+      "links": [
+        { "text": "Anti-Corruption Layer pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/anti-corruption-layer" }
+      ],
+      "guide": "integration"
+    },
+    "r_messaging_bridge": {
+      "type": "result",
+      "title": "Messaging Bridge to Azure Service Bus",
+      "summary": "Run a bridge component that connects to both messaging infrastructures and relays messages unchanged in each direction. Neither system needs to know about the other.",
+      "why": [
+        "Both sides already communicate by messages, and only the infrastructure differs.",
+        "The legacy system keeps working without modification while new components use the new broker."
+      ],
+      "tradeoffs": [
+        "The bridge must be scaled and kept available to meet the integration's objectives.",
+        "Distributed transactions do not carry across the bridge."
+      ],
+      "watch": [
+        "Not suitable when a system depends on a broker feature the other broker lacks, or when the integration is synchronous.",
+        "Plan for messages that are in flight when endpoints are migrated.",
+        "Make receivers idempotent, because relayed messages can be delivered more than once.",
+        "Microsoft's example bridges Microsoft Message Queuing on-premises with Service Bus."
+      ],
+      "alternatives": [
+        { "name": "Anti-Corruption Layer", "when": "Message formats or meanings differ and need translation." }
+      ],
+      "links": [
+        { "text": "Messaging Bridge pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/messaging-bridge" }
+      ],
+      "guide": "messaging"
+    },
+    "r_gateway_aggregation": {
+      "type": "result",
+      "title": "Gateway Aggregation in API Management",
+      "summary": "Let the gateway call the back ends and return one combined response. For lightweight composition use Azure API Management policies. For heavier logic put an aggregation service behind the gateway.",
+      "why": [
+        "The client makes many calls for one task, which is slow over high-latency networks.",
+        "One round trip from the client replaces several."
+      ],
+      "tradeoffs": [
+        "The gateway becomes a possible bottleneck and single point of failure.",
+        "Composition in the gateway can couple back-end services together."
+      ],
+      "watch": [
+        "Set timeouts per back-end call and decide whether a partial response is acceptable.",
+        "Use correlation identifiers to trace each fan-out call.",
+        "If the calls all go to one service, add a batch operation to that service instead."
+      ],
+      "alternatives": [
+        { "name": "Backends for Frontends", "when": "Different client types need differently shaped responses." }
+      ],
+      "links": [
+        { "text": "Gateway Aggregation pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-aggregation" }
+      ],
+      "guide": "integration"
+    },
+    "r_bff": {
+      "type": "result",
+      "title": "Backends for Frontends behind a shared gateway",
+      "summary": "Give each client type its own thin back-end service that shapes data for that client, owned by the front-end team. Keep cross-cutting concerns such as token validation in a shared gateway.",
+      "why": [
+        "Client types have materially different needs that a single general API serves badly.",
+        "Front-end teams can release without negotiating every change with the others."
+      ],
+      "tradeoffs": [
+        "More services to deploy, secure and monitor, with some duplicated code.",
+        "An extra network hop."
+      ],
+      "watch": [
+        "Not worth it when the clients make the same or similar requests, or when there is only one client.",
+        "Keep only client-specific logic in each service.",
+        "Microsoft's example uses Azure API Management in front, with one Azure Functions app per client type.",
+        "GraphQL with client-specific resolvers can remove the need."
+      ],
+      "alternatives": [
+        { "name": "Gateway Aggregation", "when": "All clients want the same combined response." }
+      ],
+      "links": [
+        { "text": "Backends for Frontends pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/backends-for-frontends" }
+      ],
+      "guide": "integration"
+    },
+    "r_gateway_routing": {
+      "type": "result",
+      "title": "Gateway Routing with Application Gateway or Front Door",
+      "summary": "Expose one endpoint and route layer 7 requests to the right service, instance or version. Use Azure Application Gateway for regional routing, Azure Front Door for global routing and Azure API Management for API-level routing.",
+      "why": [
+        "Clients should not need to change when services are added, split or moved.",
+        "Routing at one endpoint also enables version-based and region-based traffic shifting."
+      ],
+      "tradeoffs": [
+        "The gateway is a possible single point of failure and bottleneck.",
+        "It becomes the public surface, so direct access to back ends must be closed."
+      ],
+      "watch": [
+        "Not needed for a simple application with one or two services.",
+        "Load test the gateway so it does not introduce cascading failures.",
+        "Deploy the gateway zone redundant, or across regions for global routing."
+      ],
+      "alternatives": [
+        { "name": "Gateway Aggregation", "when": "The problem is the number of calls, not the number of endpoints." }
+      ],
+      "links": [
+        { "text": "Gateway Routing pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-routing" }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_gateway_offloading": {
+      "type": "result",
+      "title": "Gateway Offloading at the edge",
+      "summary": "Move TLS termination, certificate management, web application firewall, authentication checks and throttling to a gateway in front of the legacy system. The application code stays untouched.",
+      "why": [
+        "The capability applies to inbound traffic at the network boundary.",
+        "A gateway adds it without changing or redeploying the legacy application."
+      ],
+      "tradeoffs": [
+        "The gateway is a high-value target and concentrates operational responsibility.",
+        "Adds a hop, and the gateway team's release cycle can slow service teams."
+      ],
+      "watch": [
+        "Never offload business logic to the gateway.",
+        "Make back ends accept traffic only from the gateway, and re-establish TLS to the back end.",
+        "Decide whether each back end authorizes the original caller, the gateway's identity or both.",
+        "Options include Application Gateway with web application firewall for regional traffic, Azure Front Door for global traffic, Application Gateway for Containers for AKS, and API Management for API concerns."
+      ],
+      "alternatives": [
+        { "name": "Sidecar or Ambassador", "when": "The capability must apply per instance or to outbound calls." }
+      ],
+      "links": [
+        { "text": "Gateway Offloading pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gateway-offloading" },
+        { "text": "Gatekeeper pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/gatekeeper" }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_platform_feature": {
+      "type": "result",
+      "title": "Use the platform capability: service mesh, Dapr or built-in features",
+      "summary": "Turn on what the hosting platform already offers instead of building a helper. Examples are the Istio-based service mesh add-on for AKS, Dapr in Azure Container Apps, and built-in platform features for authentication and logging.",
+      "why": [
+        "Microsoft's guidance for both Sidecar and Ambassador is to prefer equivalent platform functionality where it exists.",
+        "A managed capability is patched and supported for you."
+      ],
+      "tradeoffs": [
+        "Ties the workload to the platform's feature set and release cadence.",
+        "A service mesh adds its own resource use and operational learning curve."
+      ],
+      "watch": [
+        "Confirm the feature covers the protocols and traffic the legacy application really uses.",
+        "Coordinate retry and timeout policy with any retries already in the application, to avoid multiplying them.",
+        "Check the support status of each feature, as some platform resiliency features are in preview."
+      ],
+      "alternatives": [
+        { "name": "Sidecar or Ambassador", "when": "The platform lacks the capability or the protocol is unusual." }
+      ],
+      "links": [
+        { "text": "Istio-based service mesh add-on for AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/istio-about" },
+        { "text": "Dapr in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/dapr-overview" },
+        { "text": "Sidecar pattern, when not to use", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/sidecar" }
+      ],
+      "guide": "containers"
+    },
+    "r_sidecar_ambassador": {
+      "type": "result",
+      "title": "Sidecar or Ambassador beside each instance",
+      "summary": "Deploy a helper process or container next to each application instance. Use a Sidecar for supporting functions such as logging and configuration, and an Ambassador as an outbound proxy that adds retries, circuit breaking, TLS and tracing.",
+      "why": [
+        "The application is hard to change, or several languages need the same capability.",
+        "The helper shares the application's lifecycle and can be updated by a specialist team."
+      ],
+      "tradeoffs": [
+        "Every instance carries the helper's resource cost and a little latency.",
+        "Another component to package, version and patch."
+      ],
+      "watch": [
+        "Generic retries in an Ambassador are unsafe unless the operations are idempotent.",
+        "Not suitable when the component must scale independently of the application. Deploy it as a separate service instead.",
+        "Hosting options include sidecar containers in AKS pods, Azure Container Apps and App Service on Linux. On virtual machines, use a local process or Windows service."
+      ],
+      "alternatives": [
+        { "name": "Client library", "when": "Only one language is used and the application can be rebuilt." },
+        { "name": "Gateway Offloading", "when": "The capability is needed only on inbound traffic at the edge." }
+      ],
+      "links": [
+        { "text": "Sidecar pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/sidecar" },
+        { "text": "Ambassador pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/ambassador" },
+        { "text": "Sidecars in Azure App Service", "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-sidecar" }
+      ],
+      "guide": "containers"
+    }
+  },
+  "sources": [
+    { "text": "Cloud design patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/" },
+    { "text": "Strangler Fig pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/strangler-fig" },
+    { "text": "Anti-Corruption Layer pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/anti-corruption-layer" },
+    { "text": "Migration strategies in the Cloud Adoption Framework", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/migration/rationalization-strategies" }
+  ]
+}

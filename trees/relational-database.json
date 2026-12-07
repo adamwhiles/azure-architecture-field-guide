@@ -1,0 +1,496 @@
+{
+  "id": "relational-database",
+  "title": "Choose a relational database",
+  "category": "data",
+  "summary": "Pick the relational service and tier from engine compatibility, instance-level feature needs, size, scale pattern, availability, licensing and skills.",
+  "intro": "Use this tree when the data model is relational. It starts with hard constraints (engine, operating system access, instance features), then size and scale pattern. Know the database size in three years, the availability target and whether you hold SQL Server or Oracle licenses before you start.",
+  "assumptions": [
+    "A managed platform service is preferred when it meets the feature list.",
+    "Production workloads run in a region with availability zones and enable zone redundancy.",
+    "Limits and status are as documented by Microsoft in December 2026. Check the linked pages for current figures."
+  ],
+  "start": "q_engine",
+  "nodes": {
+    "q_engine": {
+      "type": "question",
+      "text": "Which database engine must the workload run on?",
+      "help": "An existing application, vendor certification or license position usually fixes this. Changing engine is a rewrite of the data layer.",
+      "options": [
+        { "label": "SQL Server (T-SQL)", "next": "q_sql_os" },
+        { "label": "PostgreSQL", "next": "q_pg_scale" },
+        { "label": "MySQL or MariaDB", "next": "r_mysql" },
+        { "label": "Oracle", "next": "q_oracle" },
+        { "label": "No constraint: new build", "next": "q_new_pref" }
+      ]
+    },
+    "q_oracle": {
+      "type": "question",
+      "text": "Can the application move off Oracle within this project?",
+      "help": "Dependence on Real Application Clusters, Exadata, PL/SQL packages or vendor certification usually means no.",
+      "options": [
+        { "label": "No, it must stay on Oracle", "next": "r_oracle" },
+        { "label": "Yes, migration is funded", "next": "q_pg_scale" }
+      ]
+    },
+    "q_new_pref": {
+      "type": "question",
+      "text": "With no engine constraint, what matters most for the new build?",
+      "help": "Both Azure SQL Database and Azure Database for PostgreSQL are sound defaults. Let team skills decide a tie.",
+      "options": [
+        { "label": "T-SQL skills, most managed HA, serverless", "next": "q_sql_size" },
+        { "label": "Open source, extensions, portability", "next": "q_pg_scale" },
+        { "label": "App data must sit inside Microsoft Fabric", "next": "r_fabric_sql" }
+      ]
+    },
+    "q_sql_os": {
+      "type": "question",
+      "text": "Do you need operating system access, an exact SQL Server version, or SSRS, SSAS or SSIS on the same server?",
+      "help": "Also yes for third-party agents installed on the host and vendor applications certified only on a specific build.",
+      "options": [
+        { "label": "Yes", "next": "r_sql_vm" },
+        { "label": "No", "next": "q_sql_instance" }
+      ]
+    },
+    "q_sql_instance": {
+      "type": "question",
+      "text": "Does the application depend on instance-scoped features: cross-database queries, SQL Agent, CLR, Service Broker or linked servers?",
+      "help": "Name the feature and the code that uses it. Scheduling alone can usually move to elastic jobs or an external scheduler.",
+      "options": [
+        { "label": "Yes, named features in use", "next": "q_mi_tier" },
+        { "label": "No", "next": "q_sql_size" }
+      ]
+    },
+    "q_mi_tier": {
+      "type": "question",
+      "text": "Does the instance need in-memory OLTP, a built-in readable secondary, or local SSD storage latency?",
+      "options": [
+        { "label": "Yes", "next": "r_mi_bc" },
+        { "label": "No", "next": "r_mi_nextgen_gp" }
+      ]
+    },
+    "q_sql_size": {
+      "type": "question",
+      "text": "Which description fits the database best?",
+      "help": "Hyperscale is Microsoft's recommended default tier for new and modernizing workloads. The other options are for specific cost patterns.",
+      "options": [
+        { "label": "Many tenant databases, staggered peaks", "next": "r_sqldb_pool" },
+        { "label": "Used intermittently, idle for long periods", "next": "r_sqldb_serverless" },
+        { "label": "Small, budget-led, modest IO", "next": "r_sqldb_gp" },
+        { "label": "Production OLTP, any size, or read scale", "next": "q_sql_bc" }
+      ]
+    },
+    "q_sql_bc": {
+      "type": "question",
+      "text": "Do you need in-memory OLTP tables, or every read and write on local SSD at consistently low latency?",
+      "help": "Hyperscale gives local SSD latency only for pages in its cache. Business Critical keeps the whole database on local SSD but is limited to 4 TB.",
+      "options": [
+        { "label": "Yes", "next": "r_sqldb_bc" },
+        { "label": "No", "next": "r_sqldb_hyperscale" }
+      ]
+    },
+    "q_pg_scale": {
+      "type": "question",
+      "text": "What scale pattern does the PostgreSQL workload need?",
+      "options": [
+        { "label": "One primary with HA and read replicas", "next": "r_pg_flex" },
+        { "label": "Sharded scale-out or schema per tenant", "next": "r_pg_elastic" },
+        { "label": "Very high throughput, many readers", "next": "r_horizondb" }
+      ]
+    },
+    "r_sql_vm": {
+      "type": "result",
+      "title": "SQL Server on Azure Virtual Machines with an Always On availability group across zones",
+      "summary": "Run SQL Server on VMs registered with the SQL IaaS Agent extension. Build high availability yourself with an availability group across zones, or a failover cluster instance on Azure shared disks.",
+      "why": [
+        "Full SQL Server compatibility and operating system access",
+        "You control version, build, instance configuration and co-located services",
+        "Database size is bounded by disks, not by a service tier"
+      ],
+      "tradeoffs": [
+        "You own patching, backups, high availability design and capacity management",
+        "Every availability and recovery behavior is a design and test item, not a platform feature"
+      ],
+      "watch": [
+        "Size storage against the VM's uncached IOPS and throughput caps. Microsoft recommends Premium SSD v2 for price-performance and Ultra Disk for the highest IOPS",
+        "Use Azure Hybrid Benefit if you own licenses, and check the conditions for license-free passive replicas",
+        "Revisit whether the feature that forced a VM can be removed. Managed Instance covers most engine features"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Managed Instance", "when": "The need is engine features, not operating system access." }
+      ],
+      "links": [
+        { "text": "SQL Server on Azure VMs overview", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/virtual-machines/windows/sql-server-on-azure-vm-iaas-what-is-overview" },
+        { "text": "HADR for SQL Server on Azure VMs", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/virtual-machines/windows/business-continuity-high-availability-disaster-recovery-hadr-overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_mi_bc": {
+      "type": "result",
+      "title": "Azure SQL Managed Instance, Business Critical, zone-redundant",
+      "summary": "Use the Business Critical tier of SQL Managed Instance with zone redundancy, and a failover group to a second region if you need regional recovery.",
+      "why": [
+        "Instance-scoped SQL Server features with managed patching and backups",
+        "Local SSD storage, in-memory OLTP and a built-in readable secondary",
+        "Replica-based high availability with fast failover"
+      ],
+      "tradeoffs": [
+        "The most expensive Managed Instance option because you pay for the replica set",
+        "Lower maximum storage than Next-gen General Purpose"
+      ],
+      "watch": [
+        "One failover group per instance, and it covers all user databases",
+        "Create, scale and zone-redundant operations are slow. Plan change windows",
+        "The update policy choice is one-way and affects whether you can fail back to SQL Server through the Managed Instance link"
+      ],
+      "alternatives": [
+        { "name": "Next-gen General Purpose", "when": "Remote storage latency is acceptable. It costs less and holds more data." }
+      ],
+      "links": [
+        { "text": "Resource limits for Azure SQL Managed Instance", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/resource-limits" },
+        { "text": "Failover groups for Azure SQL Managed Instance", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/failover-group-sql-mi" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_mi_nextgen_gp": {
+      "type": "result",
+      "title": "Azure SQL Managed Instance, Next-gen General Purpose",
+      "summary": "Use SQL Managed Instance with the Next-gen General Purpose upgrade enabled. It has the same baseline price as General Purpose with better storage performance, up to 32 TB and up to 500 databases per instance.",
+      "why": [
+        "Instance-scoped SQL Server features for migrations with minimal code change",
+        "Storage on Elastic SAN with included IOPS per GB and the option to buy more",
+        "Flexible memory lets you size memory separately from vCores"
+      ],
+      "tradeoffs": [
+        "Remote storage, so higher latency than Business Critical",
+        "No in-memory OLTP and no built-in readable secondary"
+      ],
+      "watch": [
+        "Zone redundancy depends on Elastic SAN zone-redundant storage, which is not in every zone region",
+        "Extra IOPS and memory above the included amounts are billed separately",
+        "The Managed Instance link gives two-way disaster recovery with SQL Server 2022 or 2025 only on the matching update policy"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Database", "when": "The instance features turn out to be removable. It is cheaper and faster to operate." },
+        { "name": "Instance pools", "when": "You have many small instances to consolidate onto shared compute." }
+      ],
+      "links": [
+        { "text": "Next-gen General Purpose service tier", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/service-tiers-next-gen-general-purpose-use" },
+        { "text": "Managed Instance link overview", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/managed-instance/managed-instance-link-feature-overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sqldb_pool": {
+      "type": "result",
+      "title": "Azure SQL Database elastic pool (vCore)",
+      "summary": "Put the tenant databases in vCore elastic pools sized for aggregate peak. Use General Purpose pools by default, or Hyperscale elastic pools for large or read-heavy tenants.",
+      "why": [
+        "Databases share compute, so you pay for combined peak and not for each database's maximum",
+        "Database per tenant gives isolation, per-tenant restore and simple tenant moves",
+        "Pools support zone redundancy and failover groups"
+      ],
+      "tradeoffs": [
+        "A noisy tenant can affect others in the pool unless per-database limits are set",
+        "Schema changes must be rolled out across many databases"
+      ],
+      "watch": [
+        "Set per-database minimum and maximum resources, and move outgrown tenants to their own database",
+        "A pool cannot be converted to or from Hyperscale, and Hyperscale pools cannot hold named replicas",
+        "Check the maximum number of databases per pool for the tier"
+      ],
+      "alternatives": [
+        { "name": "Shared database with a tenant column", "when": "There are very many small tenants and isolation needs are low." },
+        { "name": "Azure Database for PostgreSQL elastic clusters", "when": "The engine is PostgreSQL and a schema per tenant fits." }
+      ],
+      "links": [
+        { "text": "Elastic pools in Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-pool-overview" },
+        { "text": "Hyperscale elastic pools", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/hyperscale-elastic-pool-overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sqldb_serverless": {
+      "type": "result",
+      "title": "Azure SQL Database, General Purpose serverless with auto-pause",
+      "summary": "Use the serverless compute tier in General Purpose. Compute scales between a minimum and maximum vCore setting and is billed per second, and the database can pause when idle so you pay only for storage.",
+      "why": [
+        "No compute charge while paused",
+        "Automatic scaling within the configured vCore range",
+        "Suits dev/test, internal tools and line-of-business applications with idle periods"
+      ],
+      "tradeoffs": [
+        "The first connection after a pause waits for resume or fails and must be retried",
+        "For steady load, provisioned compute is usually cheaper. Compare using real usage"
+      ],
+      "watch": [
+        "Do not use auto-pause behind latency-sensitive APIs. Set a minimum vCore value and disable pause instead",
+        "Monitoring tools and scheduled jobs that connect regularly prevent pausing",
+        "Serverless is also available in Hyperscale, where auto-pause is in preview"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Database free offer", "when": "The database is tiny and needs no service level agreement." },
+        { "name": "Provisioned General Purpose or Hyperscale", "when": "The database is busy most of the day." }
+      ],
+      "links": [
+        { "text": "Serverless compute tier for Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sqldb_gp": {
+      "type": "result",
+      "title": "Azure SQL Database, General Purpose provisioned, zone-redundant",
+      "summary": "Use General Purpose with provisioned compute and zone redundancy for small, steady, budget-led production databases up to 4 TB.",
+      "why": [
+        "Lowest-cost production tier with built-in high availability",
+        "Azure Hybrid Benefit and reservations reduce compute cost",
+        "Online move to Hyperscale later if the database grows"
+      ],
+      "tradeoffs": [
+        "Remote storage with latency Microsoft describes as 5 to 10 ms",
+        "No read scale-out replica and no in-memory OLTP"
+      ],
+      "watch": [
+        "Zone redundancy carries an extra charge on this tier",
+        "Maximum size is 4 TB and IOPS scale with vCores up to a ceiling",
+        "The DTU purchasing model is an alternative for very small databases but lacks serverless, Hyperscale and Azure Hybrid Benefit"
+      ],
+      "alternatives": [
+        { "name": "Hyperscale", "when": "You expect growth, need read replicas or want faster scaling and restore." },
+        { "name": "Serverless General Purpose", "when": "Usage is intermittent." }
+      ],
+      "links": [
+        { "text": "vCore purchasing model for Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tiers-sql-database-vcore" },
+        { "text": "Compare vCore and DTU purchasing models", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/purchasing-models" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sqldb_bc": {
+      "type": "result",
+      "title": "Azure SQL Database, Business Critical, zone-redundant",
+      "summary": "Use Business Critical with zone redundancy for latency-critical transaction processing up to 4 TB, and a failover group for regional recovery.",
+      "why": [
+        "The whole database is on local SSD with 1 to 2 ms storage latency",
+        "In-memory OLTP is available only in this tier",
+        "Three secondary replicas, one readable at no extra cost, and zone redundancy at no extra cost"
+      ],
+      "tradeoffs": [
+        "About 2.7 times the compute cost of General Purpose for the same vCores",
+        "Limited to 4 TB"
+      ],
+      "watch": [
+        "If the driver is availability and not latency, zone-redundant Hyperscale or General Purpose is usually cheaper",
+        "With active geo-replication this tier has a guaranteed recovery point of 5 seconds and recovery time of 30 seconds. Confirm the conditions in the SLA",
+        "Azure Hybrid Benefit applies and matters at this price"
+      ],
+      "alternatives": [
+        { "name": "Hyperscale with HA replicas", "when": "You do not need in-memory OLTP and can accept cache-dependent latency." }
+      ],
+      "links": [
+        { "text": "vCore purchasing model for Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tiers-sql-database-vcore" },
+        { "text": "Business continuity overview", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/business-continuity-high-availability-disaster-recover-hadr-overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sqldb_hyperscale": {
+      "type": "result",
+      "title": "Azure SQL Database, Hyperscale with zone-redundant HA replicas",
+      "summary": "Use Hyperscale with at least one high availability replica and zone redundancy set at creation. Add named replicas for read scale-out and a failover group for regional recovery.",
+      "why": [
+        "Microsoft's recommended and default tier for new and modernizing workloads",
+        "Scales to 128 TB with fast scaling, backup and restore regardless of size",
+        "You choose 0 to 4 high availability replicas, up to 30 named replicas and up to 4 geo-replicas"
+      ],
+      "tradeoffs": [
+        "Each replica is billed as compute",
+        "No in-memory OLTP, and local SSD latency only for cached pages",
+        "Azure Hybrid Benefit is not available for new Hyperscale databases"
+      ],
+      "watch": [
+        "Zone redundancy can only be set at creation and needs zone-redundant backup storage",
+        "Reverse migration is only to General Purpose, within 45 days, and only for databases migrated in",
+        "Serverless Hyperscale exists if load is variable"
+      ],
+      "alternatives": [
+        { "name": "Business Critical", "when": "You need in-memory OLTP or all data on local SSD." },
+        { "name": "General Purpose", "when": "The database is small and cost is the main driver, or you hold SQL Server licenses to apply." }
+      ],
+      "links": [
+        { "text": "Hyperscale service tier", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tier-hyperscale" },
+        { "text": "Hyperscale replicas", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tier-hyperscale-replicas" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_pg_flex": {
+      "type": "result",
+      "title": "Azure Database for PostgreSQL, General Purpose or Memory Optimized, zone-redundant HA",
+      "summary": "Use a flexible server on the General Purpose or Memory Optimized tier with zone-redundant high availability. Add read replicas for read scale and a cross-region replica with virtual endpoints for regional recovery.",
+      "why": [
+        "Community PostgreSQL with a wide extension list including pgvector and PostGIS",
+        "Synchronous standby in another zone with zero data loss expected on failover",
+        "Up to five read replicas in the same or other regions"
+      ],
+      "tradeoffs": [
+        "The standby doubles compute cost and cannot serve reads",
+        "Cross-region replicas are asynchronous and promoted manually"
+      ],
+      "watch": [
+        "Network mode, private access or public access with private endpoints, is fixed at creation",
+        "High availability, replicas and built-in PgBouncer are not available on the Burstable tier",
+        "Use built-in PgBouncer in transaction mode instead of raising the connection limit",
+        "Choose geo-redundant backup at creation if you need it"
+      ],
+      "alternatives": [
+        { "name": "Azure Database for PostgreSQL elastic clusters", "when": "Writes exceed one primary or you want a schema per tenant across nodes." },
+        { "name": "Azure HorizonDB", "when": "You need many readers on shared storage and its current limits are acceptable." },
+        { "name": "Azure SQL Database Hyperscale", "when": "There is no PostgreSQL dependency and you want built-in high availability and serverless." }
+      ],
+      "links": [
+        { "text": "Reliability in Azure Database for PostgreSQL", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-database-postgresql" },
+        { "text": "Read replicas in Azure Database for PostgreSQL", "url": "https://learn.microsoft.com/en-us/azure/postgresql/read-replica/concepts-read-replicas" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_pg_elastic": {
+      "type": "result",
+      "title": "Azure Database for PostgreSQL elastic clusters",
+      "summary": "Use elastic clusters, the managed Citus extension, for horizontal sharding by row or by schema. This is the successor to Azure Cosmos DB for PostgreSQL.",
+      "why": [
+        "Writes and storage scale out across nodes",
+        "Schema-based sharding maps cleanly to a tenant per schema",
+        "Standard PostgreSQL drivers and SQL"
+      ],
+      "tradeoffs": [
+        "The distribution key shapes every query and is hard to change",
+        "A smaller feature set than a single flexible server"
+      ],
+      "watch": [
+        "No scale-in and no major version upgrade on elastic clusters",
+        "Private Link only, and a single read replica",
+        "Not available on every compute family. Check the limitations page"
+      ],
+      "alternatives": [
+        { "name": "A single flexible server", "when": "The workload fits one primary. Scale up before you shard." },
+        { "name": "Azure HorizonDB", "when": "The pressure is read scale and storage size, not write scale." }
+      ],
+      "links": [
+        { "text": "Elastic clusters in Azure Database for PostgreSQL", "url": "https://learn.microsoft.com/en-us/azure/postgresql/elastic-clusters/concepts-elastic-clusters" },
+        { "text": "Elastic cluster limitations", "url": "https://learn.microsoft.com/en-us/azure/postgresql/elastic-clusters/concepts-elastic-clusters-limitations" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_horizondb": {
+      "type": "result",
+      "title": "Azure HorizonDB cluster with zone-redundant high availability",
+      "summary": "Use Azure HorizonDB, generally available since November 2026, for PostgreSQL workloads that need high throughput and up to 15 reader nodes on shared, zone-resilient storage.",
+      "why": [
+        "Readers share one copy of the data with the writer, so adding readers does not copy storage",
+        "Storage is zone-resilient by default and grows automatically",
+        "PostgreSQL compatible, with DiskANN vector indexing"
+      ],
+      "tradeoffs": [
+        "A new service with a smaller feature set and fewer regions than flexible server",
+        "No cross-region reader nodes. Regional recovery relies on geo-redundant backup"
+      ],
+      "watch": [
+        "No built-in PgBouncer, no virtual network injection, no in-place major version upgrade, no custom maintenance window and no long-term backup retention at the time of writing",
+        "High availability needs at least two nodes",
+        "Check the region list and the SLA page before committing, and keep a tested path back to flexible server"
+      ],
+      "alternatives": [
+        { "name": "Azure Database for PostgreSQL flexible server", "when": "You need cross-region replicas, more regions or a longer-established service." },
+        { "name": "Azure SQL Database Hyperscale", "when": "The engine is open and you want a mature shared-storage architecture." }
+      ],
+      "links": [
+        { "text": "Azure HorizonDB overview", "url": "https://learn.microsoft.com/en-us/azure/horizondb/overview/overview" },
+        { "text": "High availability in Azure HorizonDB", "url": "https://learn.microsoft.com/en-us/azure/horizondb/high-availability/concepts-high-availability-failover" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_mysql": {
+      "type": "result",
+      "title": "Azure Database for MySQL flexible server, zone-redundant HA",
+      "summary": "Use Azure Database for MySQL flexible server on the General Purpose or Memory-Optimized tier with zone-redundant high availability chosen at creation. MariaDB workloads migrate here because Azure Database for MariaDB is retired.",
+      "why": [
+        "Managed community MySQL for applications built on it",
+        "Zone-redundant standby with automatic failover",
+        "Up to 10 read replicas, including cross-region"
+      ],
+      "tradeoffs": [
+        "The standby is not readable and adds cost",
+        "Read replicas are asynchronous with no automatic failover"
+      ],
+      "watch": [
+        "Zone-redundant high availability can only be selected when the server is created",
+        "Version 8.0 standard support ends January 31, 2027. Plan for 8.4",
+        "High availability and replicas are not supported on the Burstable tier"
+      ],
+      "alternatives": [
+        { "name": "Azure Database for PostgreSQL", "when": "The application is new and has no MySQL dependency." }
+      ],
+      "links": [
+        { "text": "High availability in Azure Database for MySQL", "url": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-high-availability" },
+        { "text": "Azure Database for MySQL version support policy", "url": "https://learn.microsoft.com/en-us/azure/mysql/concepts-version-policy" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_oracle": {
+      "type": "result",
+      "title": "Oracle Database@Azure",
+      "summary": "Use Oracle Database@Azure: Oracle-operated Exadata, Autonomous or Base Database services running in Azure datacenters, purchased through Azure Marketplace. Pick the Oracle service by size and by how much administration you want to keep.",
+      "why": [
+        "Keeps Oracle features such as Real Application Clusters and Exadata next to Azure applications with low latency",
+        "Billed through Azure and counts toward an Azure consumption commitment",
+        "Existing Oracle licenses can be used"
+      ],
+      "tradeoffs": [
+        "Two control planes: Azure for network and identity integration, Oracle Cloud Infrastructure for database administration",
+        "Support and the service level agreement come from Oracle"
+      ],
+      "watch": [
+        "Needs a delegated subnet, limited to one per virtual network",
+        "Check region and zone coverage, and whether advanced network features are available there",
+        "Disaster recovery uses Oracle Data Guard across zones or regions and must be designed explicitly"
+      ],
+      "alternatives": [
+        { "name": "Oracle on Azure Virtual Machines", "when": "The database is small, self-managed and does not need Exadata or RAC." },
+        { "name": "Azure Database for PostgreSQL", "when": "Migration off Oracle is feasible and funded." }
+      ],
+      "links": [
+        { "text": "Oracle Database@Azure overview", "url": "https://learn.microsoft.com/en-us/azure/oracle/oracle-db/database-overview" },
+        { "text": "Network planning for Oracle Database@Azure", "url": "https://learn.microsoft.com/en-us/azure/oracle/oracle-db/oracle-database-network-plan" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_fabric_sql": {
+      "type": "result",
+      "title": "SQL database in Microsoft Fabric",
+      "summary": "Use SQL database in Fabric for an operational database whose data must be available in OneLake automatically. It runs the Azure SQL Database engine with autoscaling compute billed to the Fabric capacity.",
+      "why": [
+        "Data is mirrored to OneLake in Delta format with no pipeline",
+        "Autoscaling compute with automatic pause",
+        "One workspace, security and billing model with the analytics that use the data"
+      ],
+      "tradeoffs": [
+        "No geo-replication, failover groups, geo-restore or long-term retention",
+        "Less control over compute, networking and configuration than Azure SQL Database"
+      ],
+      "watch": [
+        "Limits at the time of writing are 32 vCores and 4 TB",
+        "Microsoft Entra authentication only",
+        "The database shares the Fabric capacity with analytics workloads. Size the capacity and configure surge protection"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Database with Fabric mirroring", "when": "You need cross-region recovery, private networking control or larger scale, and still want the data in OneLake." }
+      ],
+      "links": [
+        { "text": "SQL database in Microsoft Fabric overview", "url": "https://learn.microsoft.com/en-us/fabric/database/sql/overview" },
+        { "text": "Limitations in SQL database in Microsoft Fabric", "url": "https://learn.microsoft.com/en-us/fabric/database/sql/limitations" }
+      ],
+      "guide": "data-stores"
+    }
+  },
+  "sources": [
+    { "text": "What is Azure SQL?", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/azure-sql-iaas-vs-paas-what-is-overview" },
+    { "text": "Features comparison: Azure SQL Database and Azure SQL Managed Instance", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/features-comparison" },
+    { "text": "Choose a data store for your Azure workload", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/data-stores-getting-started" },
+    { "text": "Azure Database for PostgreSQL overview", "url": "https://learn.microsoft.com/en-us/azure/postgresql/overview" }
+  ]
+}

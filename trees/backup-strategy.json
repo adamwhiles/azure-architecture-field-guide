@@ -1,0 +1,712 @@
+{
+  "id": "backup-strategy",
+  "title": "Choose a backup and recovery mechanism",
+  "category": "reliability",
+  "summary": "Pick the backup mechanism for virtual machines, platform databases, storage and AKS, by threat and retention need.",
+  "intro": "Use this for each data store in a workload. It covers recovery from deletion, corruption and ransomware, which replication and zone redundancy do not address. Regional failover is a separate decision: see the DR strategy tree.",
+  "assumptions": [
+    "Snapshot and operational tiers keep recovery points in your own subscription. Only vaulted copies with soft delete, immutability and multi-user authorization count as ransomware protection.",
+    "Azure Backup geo-redundant vaults and cross-region restore work only with the paired region.",
+    "Preview features are named as such and should not carry production recovery."
+  ],
+  "start": "q_workload",
+  "nodes": {
+    "q_workload": {
+      "type": "question",
+      "text": "What holds the data you need to protect?",
+      "options": [
+        {
+          "label": "Virtual machines",
+          "next": "q_vm_db"
+        },
+        {
+          "label": "A platform database service",
+          "next": "q_db_engine"
+        },
+        {
+          "label": "Blobs, data lake or file shares",
+          "next": "q_storage_type"
+        },
+        {
+          "label": "An AKS cluster",
+          "next": "q_aks"
+        }
+      ]
+    },
+    "q_vm_db": {
+      "type": "question",
+      "text": "Does the virtual machine run SQL Server, SAP HANA or SAP ASE that needs log-level, point-in-time recovery?",
+      "help": "A virtual machine backup captures the database at the snapshot time only.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_db_in_vm"
+        },
+        {
+          "label": "No",
+          "next": "q_vm_rto"
+        }
+      ]
+    },
+    "q_vm_rto": {
+      "type": "question",
+      "text": "Does the virtual machine also need fast failover to another region or zone, with an RTO of about an hour or less?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_vm_backup_asr"
+        },
+        {
+          "label": "No, restore in hours is fine",
+          "next": "r_vm_backup"
+        }
+      ]
+    },
+    "q_db_engine": {
+      "type": "question",
+      "text": "Which database service?",
+      "options": [
+        {
+          "label": "Azure SQL Database or Managed Instance",
+          "next": "q_sql_ltr"
+        },
+        {
+          "label": "Azure Cosmos DB",
+          "next": "r_cosmos"
+        },
+        {
+          "label": "PostgreSQL or MySQL flexible server",
+          "next": "r_pg_mysql"
+        }
+      ]
+    },
+    "q_sql_ltr": {
+      "type": "question",
+      "text": "Do you need backups older than 35 days, or backups that survive deletion of the server?",
+      "help": "Compliance retention, slow-to-detect corruption and protection from a deleted server all point to long-term retention.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_sql_ltr"
+        },
+        {
+          "label": "No",
+          "next": "r_sql_pitr"
+        }
+      ]
+    },
+    "q_storage_type": {
+      "type": "question",
+      "text": "What kind of storage?",
+      "options": [
+        {
+          "label": "Block blobs, flat namespace",
+          "next": "q_blob_need"
+        },
+        {
+          "label": "Data Lake Storage (hierarchical namespace)",
+          "next": "r_adls"
+        },
+        {
+          "label": "Azure Files shares",
+          "next": "r_files"
+        }
+      ]
+    },
+    "q_blob_need": {
+      "type": "question",
+      "text": "What is the main requirement for the blob data?",
+      "help": "These combine. Most important accounts need the first two, and regulated records need the third as well.",
+      "options": [
+        {
+          "label": "Undo deletes and overwrites quickly",
+          "next": "r_blob_operational"
+        },
+        {
+          "label": "Survive ransomware or account deletion",
+          "next": "r_blob_vaulted"
+        },
+        {
+          "label": "Unalterable records for compliance",
+          "next": "r_blob_worm"
+        }
+      ]
+    },
+    "q_aks": {
+      "type": "question",
+      "text": "Is all application state held outside the cluster, in managed databases and storage accounts?",
+      "options": [
+        {
+          "label": "Yes, the cluster is stateless",
+          "next": "r_aks_gitops"
+        },
+        {
+          "label": "No, it uses persistent volumes",
+          "next": "r_aks_backup"
+        }
+      ]
+    },
+    "r_vm_backup": {
+      "type": "result",
+      "title": "Azure Backup for VMs with Enhanced policy, in a hardened vault",
+      "summary": "Protect the virtual machine with Azure Backup in a Recovery Services vault, using the Enhanced policy for multiple backups a day. Choose vault redundancy before protecting the first item, and enable immutability and multi-user authorization for important workloads.",
+      "why": [
+        "Vaulted recovery points are isolated from the subscription and cover deletion, corruption and ransomware.",
+        "Enhanced policy backs up as often as every four hours and is required for Ultra Disk and Premium SSD v2.",
+        "Instant restore snapshots give fast recovery for recent points."
+      ],
+      "tradeoffs": [
+        "Restores take hours for large machines, so this is not a fast-failover mechanism.",
+        "With hourly schedules only the last backup of the day is copied to the vault.",
+        "Protected-instance fee plus storage, and extra snapshot cost with Enhanced policy."
+      ],
+      "watch": [
+        "Vault redundancy cannot be changed after the first item is protected. Geo-redundant with cross-region restore needs a paired region, and Microsoft states a worst-case secondary RPO of up to 36 hours.",
+        "Soft delete is always on. Immutability protects only once locked, and locking is irreversible.",
+        "Linux backups are file-system-consistent unless you add pre and post scripts.",
+        "Shared disks are not backed up. Uniform scale sets are not supported."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Backup plus Site Recovery",
+          "when": "The RTO is too short for a restore."
+        },
+        {
+          "name": "Managed disk backup",
+          "when": "You only need frequent crash-consistent snapshots of specific disks and accept that they stay in your subscription."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure VM backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction"
+        },
+        {
+          "text": "Enhanced policy",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-enhanced-policy"
+        },
+        {
+          "text": "Immutable vault for Azure Backup",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_vm_backup_asr": {
+      "type": "result",
+      "title": "Azure Site Recovery for failover, plus Azure Backup for history",
+      "summary": "Replicate the virtual machine with Azure Site Recovery to another region or zone for fast failover, and also protect it with Azure Backup for long retention and isolated copies. They solve different problems and are normally used together.",
+      "why": [
+        "Site Recovery gives recovery points every five minutes and an RTO SLA of one hour from triggering failover.",
+        "Site Recovery keeps recovery points for at most 15 days and replicates corruption, so it cannot replace backup."
+      ],
+      "tradeoffs": [
+        "Two services to pay for and operate.",
+        "Site Recovery failover is always customer-initiated, and failback needs reprotection."
+      ],
+      "watch": [
+        "Put the Site Recovery vault in the target region.",
+        "Failover capacity is best effort unless you attach a capacity reservation group.",
+        "Run a test failover every quarter and a restore test on a schedule.",
+        "Site Recovery covers virtual machines only. Platform services need their own mechanism."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Backup only",
+          "when": "An RTO of several hours is acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "About Site Recovery",
+          "url": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-overview"
+        },
+        {
+          "text": "Azure VM backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-vms-introduction"
+        },
+        {
+          "text": "Reliability in Azure Site Recovery",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-site-recovery"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_db_in_vm": {
+      "type": "result",
+      "title": "Workload-aware database backup in Azure Backup, plus VM backup",
+      "summary": "Use Azure Backup for SQL Server, SAP HANA or SAP ASE in Azure VMs for database-consistent backups with log backups every 15 minutes, into a Recovery Services vault. Keep a separate virtual machine backup for the operating system and configuration.",
+      "why": [
+        "Log backups give a 15-minute RPO and point-in-time restore, which a machine-level snapshot cannot.",
+        "Backups are stored in the vault, isolated from the machine."
+      ],
+      "tradeoffs": [
+        "Two backup configurations per server.",
+        "Charged per protected instance and by storage."
+      ],
+      "watch": [
+        "Do not let another tool take log backups of the same database, or the log chain breaks.",
+        "Cross-region restore is supported for SQL Server and SAP HANA with a geo-redundant vault in a paired region.",
+        "For fast failover use the database's own replication, such as availability groups, not backup."
+      ],
+      "alternatives": [
+        {
+          "name": "A platform database service",
+          "when": "Moving to Azure SQL or another managed service removes the backup administration."
+        }
+      ],
+      "links": [
+        {
+          "text": "SQL Server backup in Azure VMs",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-sql-database"
+        },
+        {
+          "text": "SAP HANA backup in Azure VMs",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/sap-hana-database-about"
+        },
+        {
+          "text": "Azure Backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_sql_pitr": {
+      "type": "result",
+      "title": "Azure SQL automated backups with point-in-time restore",
+      "summary": "Rely on the built-in automated backups. Set point-in-time restore retention between 1 and 35 days to match how long it takes to notice a problem, and keep backup storage geo-redundant if you need geo-restore.",
+      "why": [
+        "Backups are automatic: full weekly, differential every 12 or 24 hours and log about every 10 minutes.",
+        "Point-in-time restore handles accidental deletes and corruption without extra services."
+      ],
+      "tradeoffs": [
+        "Restores create a new database, so the application must be repointed.",
+        "Deleting the logical server deletes its point-in-time backups."
+      ],
+      "watch": [
+        "The default retention is 7 days. Raise it if corruption could go unnoticed for longer.",
+        "Geo-restore needs geo-redundant or geo-zone-redundant backup storage. Hyperscale sets backup redundancy at creation only.",
+        "Protect the server from deletion with locks and role separation.",
+        "Geo-restore is slow for large databases. For a short RTO use failover groups."
+      ],
+      "alternatives": [
+        {
+          "name": "Add long-term retention",
+          "when": "You need more than 35 days or backups that outlive the server."
+        }
+      ],
+      "links": [
+        {
+          "text": "Automated backups in Azure SQL Database",
+          "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/automated-backups-overview"
+        },
+        {
+          "text": "Restore from backup in Azure SQL Database",
+          "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/recovery-using-backups"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_sql_ltr": {
+      "type": "result",
+      "title": "Azure SQL point-in-time restore plus long-term retention",
+      "summary": "Keep point-in-time restore for operational recovery and add a long-term retention policy that keeps full backups for up to 10 years. Use backup immutability where records must not be altered.",
+      "why": [
+        "Long-term retention backups survive deletion of the logical server.",
+        "It meets multi-year compliance retention without a separate backup product.",
+        "Time-based immutability for long-term retention is generally available on SQL Database."
+      ],
+      "tradeoffs": [
+        "Long-term retention keeps full backups only, so restore points are weekly at best.",
+        "Storage cost grows with retention."
+      ],
+      "watch": [
+        "On SQL Managed Instance, long-term retention immutability is in preview.",
+        "A server holding immutable long-term retention backups cannot be deleted.",
+        "Check that retention does not exceed what you are permitted to keep.",
+        "Test a restore from a long-term retention backup, not only from point-in-time restore."
+      ],
+      "alternatives": [
+        {
+          "name": "Point-in-time restore only",
+          "when": "No retention need beyond 35 days and server deletion is otherwise controlled."
+        }
+      ],
+      "links": [
+        {
+          "text": "Long-term retention",
+          "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/long-term-retention-overview"
+        },
+        {
+          "text": "Automated backups in Azure SQL Database",
+          "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/automated-backups-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_cosmos": {
+      "type": "result",
+      "title": "Cosmos DB continuous backup, with vaulted backup for long retention",
+      "summary": "Switch the account to continuous backup mode for self-service point-in-time restore over 7, 30 or 35 days. Add Azure Backup vaulted backup when you need retention up to 10 years or an immutable, isolated copy.",
+      "why": [
+        "Periodic mode, the default, restores only through a support request and keeps two copies by default.",
+        "Continuous mode restores to any point in the window without a ticket.",
+        "Vaulted backup adds immutability and long retention, and requires continuous mode."
+      ],
+      "tradeoffs": [
+        "Moving to continuous mode cannot be reversed.",
+        "Continuous backups stay in the account's regions, so regional protection comes from multi-region replication, not from the backup.",
+        "Vaulted backup has a daily RPO."
+      ],
+      "watch": [
+        "Check API support: the API for Cassandra is not supported by continuous backup.",
+        "Restores go to the same region, into a new or existing account.",
+        "Multi-region replication copies deletes and bad writes. It is not a substitute for backup."
+      ],
+      "alternatives": [
+        {
+          "name": "Periodic backup",
+          "when": "Only for accounts that cannot use continuous mode, with the support-ticket restore accepted in the RTO."
+        }
+      ],
+      "links": [
+        {
+          "text": "Continuous backup in Azure Cosmos DB",
+          "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/continuous-backup-restore-introduction"
+        },
+        {
+          "text": "Cosmos DB vaulted backup",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-cosmos-db-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_pg_mysql": {
+      "type": "result",
+      "title": "PostgreSQL or MySQL built-in backup, with geo-redundancy chosen at creation",
+      "summary": "Use the service's automated backups with point-in-time restore, set retention up to 35 days, and select geo-redundant backup when the server is created if you need geo-restore. For PostgreSQL, add Azure Backup for retention up to 10 years.",
+      "why": [
+        "Built-in backups are automatic and restore to any point in the retention window.",
+        "Geo-redundant backup gives a regional recovery path with an RPO of up to about an hour."
+      ],
+      "tradeoffs": [
+        "Restores create a new server, so the application must be repointed.",
+        "Geo-redundant backup uses the paired region only."
+      ],
+      "watch": [
+        "PostgreSQL: geo-redundant backup can be set only at server creation.",
+        "MySQL: long-term retention through Azure Backup is a paused preview. Use native backups and your own exports.",
+        "PostgreSQL long-term retention in Azure Backup is logical and weekly in its generally available form.",
+        "A geo-restored or promoted server has no high availability until you add it."
+      ],
+      "alternatives": [
+        {
+          "name": "Cross-region read replica",
+          "when": "You need a regional RTO of minutes. That is replication, so keep backups as well."
+        }
+      ],
+      "links": [
+        {
+          "text": "Backup and restore in Azure Database for PostgreSQL",
+          "url": "https://learn.microsoft.com/en-us/azure/postgresql/backup-restore/concepts-backup-restore"
+        },
+        {
+          "text": "Backup and restore in Azure Database for MySQL",
+          "url": "https://learn.microsoft.com/en-us/azure/mysql/flexible-server/concepts-backup-restore"
+        },
+        {
+          "text": "PostgreSQL backup with Azure Backup",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-database-postgresql-flex-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_blob_operational": {
+      "type": "result",
+      "title": "Blob soft delete, versioning and point-in-time restore",
+      "summary": "Enable container soft delete, blob soft delete, versioning and point-in-time restore on the account, managed directly or through an Azure Backup operational policy. Add a resource lock on the account.",
+      "why": [
+        "These restore deleted or overwritten blobs quickly, in place, with continuous granularity.",
+        "Microsoft's baseline for every account is a resource lock plus container and blob soft delete."
+      ],
+      "tradeoffs": [
+        "All protection lives in the same account, so it does not survive account deletion or a compromised administrator.",
+        "Versions and soft-deleted data add storage cost."
+      ],
+      "watch": [
+        "Point-in-time restore covers block blobs in standard general-purpose v2 accounts, hot and cool tiers, and does not restore deleted containers.",
+        "Keep the point-in-time window shorter than soft delete retention.",
+        "Use lifecycle rules to limit version count.",
+        "Add vaulted backup for ransomware and account deletion."
+      ],
+      "alternatives": [
+        {
+          "name": "Vaulted blob backup",
+          "when": "The threat includes a malicious or compromised administrator."
+        }
+      ],
+      "links": [
+        {
+          "text": "Data protection overview for Blob Storage",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-protection-overview"
+        },
+        {
+          "text": "Point-in-time restore for block blobs",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/point-in-time-restore-overview"
+        },
+        {
+          "text": "Azure Blob backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/blob-backup-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_blob_vaulted": {
+      "type": "result",
+      "title": "Vaulted blob backup in a hardened Backup vault",
+      "summary": "Back up the storage account to a Backup vault with Azure Backup, daily or weekly, kept for up to 10 years. Enable immutability and multi-user authorization on the vault. Keep in-account soft delete and versioning for fast operational recovery.",
+      "why": [
+        "A vaulted copy is outside the storage account, so it survives account deletion and in-account tampering.",
+        "Microsoft lists vaulted backup as the control for container deletion and ransomware."
+      ],
+      "tradeoffs": [
+        "Daily at best, so the RPO is up to a day.",
+        "Restores go to a different storage account, so the application must be repointed or data copied back.",
+        "Protected-instance, storage and transaction charges."
+      ],
+      "watch": [
+        "Backup vault redundancy is fixed at creation.",
+        "Limits apply to containers per account and backups per day.",
+        "Place the Resource Guard in a separate subscription or tenant from the backup administrators."
+      ],
+      "alternatives": [
+        {
+          "name": "Object replication to another account",
+          "when": "You need a near-current copy in another region. It is a copy, not a history, so combine it with versioning."
+        },
+        {
+          "name": "Immutable storage",
+          "when": "The data are records that must not change at all."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Blob backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/blob-backup-overview"
+        },
+        {
+          "text": "Immutable vault for Azure Backup",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept"
+        },
+        {
+          "text": "Multi-user authorization with Resource Guard",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_blob_worm": {
+      "type": "result",
+      "title": "Immutable blob storage with a locked policy",
+      "summary": "Store the records under a locked time-based retention policy, or a legal hold, using version-level or container-level write once, read many (WORM) immutability. Nobody, including administrators, can modify or delete the data during retention.",
+      "why": [
+        "A locked policy is the control for regulatory record keeping and for data that must survive a malicious administrator.",
+        "It protects in place, with no restore step."
+      ],
+      "tradeoffs": [
+        "A locked policy cannot be removed or shortened. A mistake lasts for the retention period.",
+        "You pay for the storage until retention expires."
+      ],
+      "watch": [
+        "Unlocked policies are for testing and give no assurance.",
+        "Version-level immutability needs versioning and is not available with hierarchical namespace. Container-level works with it.",
+        "Immutability does not protect against a regional outage. Combine it with the right redundancy.",
+        "Check deletion obligations before setting long retention."
+      ],
+      "alternatives": [
+        {
+          "name": "Vaulted blob backup",
+          "when": "The data change normally and you need recoverable history, not frozen records."
+        }
+      ],
+      "links": [
+        {
+          "text": "Immutable storage for blob data",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview"
+        },
+        {
+          "text": "Data protection overview for Blob Storage",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-protection-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_adls": {
+      "type": "result",
+      "title": "Data Lake Storage: soft delete plus vaulted backup or a pipeline copy",
+      "summary": "Enable soft delete, and add Azure Backup vaulted backup for Data Lake Storage where your region supports it. Where it does not, keep a second copy through your data pipeline. Use container-level immutability for records.",
+      "why": [
+        "Accounts with hierarchical namespace do not support versioning, point-in-time restore or object replication.",
+        "Soft delete there protects against deletes but not overwrites, so an out-of-account copy is the main control."
+      ],
+      "tradeoffs": [
+        "Vaulted backup is daily or weekly and restores to another account in the same region.",
+        "A pipeline copy is your own code to build and monitor."
+      ],
+      "watch": [
+        "Vaulted backup for Data Lake Storage is available in specific regions only.",
+        "It has no cross-region restore. Use geo-redundant storage or a copy in another region for regional loss.",
+        "For lakehouse tables, check whether the table format's own time travel covers part of the need."
+      ],
+      "alternatives": [
+        {
+          "name": "Blob soft delete, versioning and point-in-time restore",
+          "when": "The data can live in a flat-namespace account."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Data Lake Storage backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/azure-data-lake-storage-backup-overview"
+        },
+        {
+          "text": "Data protection overview for Blob Storage",
+          "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-protection-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_files": {
+      "type": "result",
+      "title": "Azure Files backup: snapshots for speed, vaulted for isolation",
+      "summary": "Protect shares with Azure Backup in a Recovery Services vault. Use snapshot backup for frequent, fast, item-level restores and vaulted backup for a copy that survives deletion of the storage account. Enable share soft delete.",
+      "why": [
+        "Snapshots restore individual files quickly.",
+        "The vaulted tier adds isolation and cross-region restore with a geo-redundant vault."
+      ],
+      "tradeoffs": [
+        "Snapshots live in the storage account and are lost with it.",
+        "Vaulted backup has share size and file count limits, copies one snapshot a day and restores the full share."
+      ],
+      "watch": [
+        "Premium (SSD) shares have no geo-redundant storage option, so backup or replication carries regional protection.",
+        "Check current limits before relying on vaulted backup for very large shares.",
+        "For synchronized file servers, consider Azure File Sync to a second region as well."
+      ],
+      "alternatives": [
+        {
+          "name": "Snapshot backup only",
+          "when": "The storage account is protected from deletion by other controls and a same-account copy is acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Files backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/azure-file-share-backup-overview"
+        },
+        {
+          "text": "Reliability in Azure Files",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-storage-files"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_aks_gitops": {
+      "type": "result",
+      "title": "Stateless AKS: redeploy from code, back up the data services",
+      "summary": "Treat the cluster as replaceable. Keep cluster configuration and application manifests in source control and redeploy with pipelines or GitOps. Protect the external databases and storage accounts with their own backup mechanisms.",
+      "why": [
+        "With no state in the cluster, a rebuild from code is faster and cleaner than a restore.",
+        "It also recovers from ransomware into a known-good state."
+      ],
+      "tradeoffs": [
+        "Depends on everything being in code, including secrets references, ingress and policy.",
+        "Rebuild time is part of the RTO."
+      ],
+      "watch": [
+        "Check for hidden state: persistent volume claims, in-cluster databases, queues and caches.",
+        "The container registry and the pipeline must be available when the primary region is not.",
+        "Rebuild a cluster from scratch on a schedule to prove it."
+      ],
+      "alternatives": [
+        {
+          "name": "AKS backup",
+          "when": "Any workload keeps data on persistent volumes, or cluster resources are not fully captured in code."
+        }
+      ],
+      "links": [
+        {
+          "text": "Reliability in AKS",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-aks"
+        },
+        {
+          "text": "Reliability in Azure Container Registry",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-container-registry"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_aks_backup": {
+      "type": "result",
+      "title": "AKS backup with the vault tier",
+      "summary": "Use Azure Backup for AKS with a Backup vault to protect cluster resources and persistent volumes. Use the operational tier for frequent local recovery and the vault tier for an isolated copy and cross-region restore.",
+      "why": [
+        "Persistent volumes hold data that a redeploy cannot recreate.",
+        "The vault tier supports immutability and restore to the paired region."
+      ],
+      "tradeoffs": [
+        "Minimum RPO of four hours in the operational tier, and one recovery point a day in the vault tier.",
+        "Vault tier has size and disk count limits, and the vault and cluster must be in the same region."
+      ],
+      "watch": [
+        "Only Azure Disk and Azure Files (SMB) CSI volumes are backed up. NFS and blob volumes are skipped.",
+        "Databases on persistent volumes get crash-consistent backups. Add application hooks or native dumps for consistency.",
+        "Still keep manifests in source control. Backup is not a deployment method.",
+        "Test a restore into a different cluster."
+      ],
+      "alternatives": [
+        {
+          "name": "Move state out of the cluster",
+          "when": "A managed database or storage service gives better backup and simpler clusters."
+        }
+      ],
+      "links": [
+        {
+          "text": "AKS backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/azure-kubernetes-service-backup-overview"
+        },
+        {
+          "text": "Immutable vault for Azure Backup",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-azure-immutable-vault-concept"
+        },
+        {
+          "text": "Multi-user authorization with Resource Guard",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/multi-user-authorization-concept"
+        }
+      ],
+      "guide": "backup-recovery"
+    }
+  },
+  "sources": [
+    {
+      "text": "Azure Backup overview",
+      "url": "https://learn.microsoft.com/en-us/azure/backup/backup-overview"
+    },
+    {
+      "text": "Azure Backup security overview",
+      "url": "https://learn.microsoft.com/en-us/azure/backup/security-overview"
+    },
+    {
+      "text": "Data protection overview for Blob Storage",
+      "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-protection-overview"
+    },
+    {
+      "text": "Redundancy, replication, and backup",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-redundancy-replication-backup"
+    },
+    {
+      "text": "About Site Recovery",
+      "url": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-overview"
+    }
+  ]
+}

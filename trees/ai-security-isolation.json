@@ -1,0 +1,346 @@
+{
+  "id": "ai-security-isolation",
+  "title": "Choose isolation and safety controls for an AI workload",
+  "category": "ai",
+  "summary": "Pick the network isolation, agent setup, gateway, guardrail and tool-restriction set that matches data sensitivity, users, tool reach and regulatory scope.",
+  "intro": "Use this tree to decide how tightly to isolate a Microsoft Foundry workload and which safety controls to add. Several choices, such as the agent setup and network injection, are made when the Foundry resource or project is created and cannot be changed afterwards, so decide before deployment. You need to know the data classification, who the users are, what the tools can reach and whether internet grounding is required.",
+  "assumptions": [
+    "Every result assumes Microsoft Entra ID authentication with key-based access disabled, managed identities, guardrails on every model deployment and diagnostic logging. The results describe what to add on top.",
+    "The workload uses Microsoft Foundry for models. Self-hosted models on your own compute follow normal compute isolation guidance.",
+    "Standard setup means Foundry Agent Service storing state in your own Azure Cosmos DB, Storage and Foundry IQ (Azure AI Search) resources."
+  ],
+  "start": "q_stage",
+  "nodes": {
+    "q_stage": {
+      "type": "question",
+      "text": "What is being deployed?",
+      "options": [
+        { "label": "A proof of concept with non-sensitive data", "next": "r_basic_public" },
+        { "label": "Production, or anything with sensitive data", "next": "q_agents" }
+      ]
+    },
+    "q_agents": {
+      "type": "question",
+      "text": "What calls the models?",
+      "help": "The answer decides whether Foundry Agent Service networking is in scope or only private access to model endpoints.",
+      "options": [
+        { "label": "Our own application or orchestrator code", "next": "q_shared" },
+        { "label": "Agents in Foundry Agent Service, with tools", "next": "q_network_owner" }
+      ]
+    },
+    "q_shared": {
+      "type": "question",
+      "text": "Do several teams or applications share the same model deployments?",
+      "options": [
+        { "label": "Yes", "next": "r_gateway" },
+        { "label": "No, one workload owns its deployments", "next": "r_private_models_only" }
+      ]
+    },
+    "q_network_owner": {
+      "type": "question",
+      "text": "Can you supply a delegated, non-overlapping subnet and manage egress and DNS for the agents yourself?",
+      "help": "Bring-your-own virtual network gives the most control and needs a dedicated subnet delegated to the agent runtime plus private DNS zones. The managed virtual network has Microsoft operate the network for you.",
+      "options": [
+        { "label": "Yes, we operate the network", "next": "q_regulated" },
+        { "label": "No, we want Microsoft to manage it", "next": "r_managed_vnet" }
+      ]
+    },
+    "q_regulated": {
+      "type": "question",
+      "text": "Is the data regulated or highly confidential, with a requirement to control and inspect all egress?",
+      "options": [
+        { "label": "Yes", "next": "q_internet" },
+        { "label": "No", "next": "q_tool_reach" }
+      ]
+    },
+    "q_internet": {
+      "type": "question",
+      "text": "Does the agent need public web grounding or public Model Context Protocol servers?",
+      "help": "Web search and Bing grounding send data outside the Azure compliance boundary and do not travel through your virtual network.",
+      "options": [
+        { "label": "No", "next": "r_regulated_closed" },
+        { "label": "Yes", "next": "r_regulated_controlled_egress" }
+      ]
+    },
+    "q_tool_reach": {
+      "type": "question",
+      "text": "Can any tool change data or take actions in other systems?",
+      "options": [
+        { "label": "No, tools only read", "next": "q_users" },
+        { "label": "Yes, tools write or act", "next": "r_action_agent" }
+      ]
+    },
+    "q_users": {
+      "type": "question",
+      "text": "Who are the users?",
+      "options": [
+        { "label": "Internal users signed in with Entra ID", "next": "r_private_standard" },
+        { "label": "External customers or anonymous users", "next": "r_external_hardened" }
+      ]
+    },
+    "r_basic_public": {
+      "type": "result",
+      "title": "Public endpoints with Entra ID authentication and basic agent setup",
+      "summary": "For a proof of concept on non-sensitive data, use public endpoints with Entra ID authentication, key access disabled, default guardrails and the basic agent setup. Treat it as disposable: the move to production isolation is a redeployment, not a setting.",
+      "why": [
+        "Fastest to stand up, with no private DNS or subnet planning",
+        "Entra ID authentication and role assignments still protect the endpoints",
+        "Data is non-sensitive, so Microsoft-managed agent state is acceptable"
+      ],
+      "tradeoffs": [
+        "Endpoints are reachable from the internet",
+        "Agent state sits in Microsoft-managed storage with fixed retention and no customer-managed keys for prompt agents",
+        "Cannot be converted in place to the standard, network-isolated setup"
+      ],
+      "watch": [
+        "Use Azure Policy to stop real data and production traffic reaching this environment",
+        "Restrict public access to known IP ranges where you can",
+        "Build the production environment from infrastructure as code so the cut-over is a deployment"
+      ],
+      "alternatives": [
+        { "name": "Private standard setup from day one", "when": "The proof of concept will touch real data or is likely to be promoted." }
+      ],
+      "links": [
+        { "text": "Basic Microsoft Foundry chat reference architecture", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/basic-microsoft-foundry-chat" },
+        { "text": "Authentication and authorization in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/authentication-authorization-foundry" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_private_models_only": {
+      "type": "result",
+      "title": "Private endpoint to Foundry with public network access disabled",
+      "summary": "Your orchestrator runs on your own compute and reaches Foundry models through a private endpoint, with public network access disabled on the Foundry resource and on every dependency. No agent subnet is needed.",
+      "why": [
+        "Agent Service networking is not in scope because your code runs the loop",
+        "Private endpoints remove internet exposure of model and data endpoints",
+        "Your compute's managed identity gives a single, auditable caller"
+      ],
+      "tradeoffs": [
+        "Private DNS zones and resolution from every calling network must be set up and maintained",
+        "Portal and developer access need a path into the network, such as a jump host or VPN",
+        "Outbound control for your orchestrator is your own design"
+      ],
+      "watch": [
+        "Global and Data Zone deployments still process prompts outside the region even when access is private",
+        "Disable key-based authentication and enforce it with Azure Policy",
+        "Put a web application firewall in front of the user-facing application, not in front of Foundry"
+      ],
+      "alternatives": [
+        { "name": "Gateway-mediated access", "when": "More consumers appear, or you need token limits and chargeback." }
+      ],
+      "links": [
+        { "text": "How to configure network isolation for Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/how-to/configure-private-link" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_gateway": {
+      "type": "result",
+      "title": "Gateway-mediated access through Azure API Management",
+      "summary": "Put Azure API Management in front of private Foundry model deployments. Consumers authenticate to the gateway. The gateway authenticates to Foundry with its managed identity and applies token limits, logging and content safety policy per consumer.",
+      "why": [
+        "Shared deployments need per-consumer quotas, chargeback and one place to enforce policy",
+        "Consumers hold no direct permission on the Foundry resource",
+        "Model changes and failover can be handled behind a stable API"
+      ],
+      "tradeoffs": [
+        "The gateway is a new critical dependency that must match the availability of what it fronts",
+        "Added latency and a tier capable of virtual network integration",
+        "New model features can lag until the gateway API definition and policies are updated"
+      ],
+      "watch": [
+        "The gateway identity hides the end user. Pass user context for audit and for Purview and Defender signals",
+        "Do not build a gateway only to pool quota",
+        "Agent Service tool traffic does not automatically flow through your gateway. Check each path"
+      ],
+      "alternatives": [
+        { "name": "Direct private access per workload", "when": "Each workload owns its deployments and central policy is not required." }
+      ],
+      "links": [
+        { "text": "Access Foundry Models through a gateway", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/generative-ai-gateway" },
+        { "text": "AI gateway capabilities in Azure API Management", "url": "https://learn.microsoft.com/en-us/azure/api-management/genai-gateway-capabilities" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_managed_vnet": {
+      "type": "result",
+      "title": "Standard agent setup with a Foundry managed virtual network",
+      "summary": "Use the standard agent setup with your own Cosmos DB, Storage and Azure AI Search, private endpoints for inbound access, and a Microsoft-managed virtual network for agent outbound traffic in the approved-outbound-only mode.",
+      "why": [
+        "Isolation is needed but the team cannot or does not want to operate a delegated subnet and firewall",
+        "Outbound traffic is limited to destinations you approve",
+        "Agent state stays in resources you own"
+      ],
+      "tradeoffs": [
+        "Less control and visibility than your own virtual network: you cannot route agent traffic through your own firewall",
+        "Switching between managed and bring-your-own networking means redeploying the Foundry resource",
+        "Rules based on fully qualified domain names create a managed firewall that you pay for"
+      ],
+      "watch": [
+        "Confirm that every tool you plan to use is supported in this mode",
+        "Reaching on-premises resources from a managed network needs an extra component such as Application Gateway",
+        "Block public-path tools such as web search with Azure Policy if they are not wanted"
+      ],
+      "alternatives": [
+        { "name": "Bring-your-own virtual network", "when": "You must inspect egress with your own firewall or reach private resources across a hub." }
+      ],
+      "links": [
+        { "text": "Configure managed virtual network for Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/how-to/managed-virtual-network" },
+        { "text": "Set up standard agent resources", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/standard-agent-setup" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_private_standard": {
+      "type": "result",
+      "title": "Private standard agent setup in your virtual network",
+      "summary": "The baseline for internal production agents: standard setup with your own state stores, agents injected into a delegated subnet, private endpoints on every resource, egress through your firewall, and Defender for AI Services enabled.",
+      "why": [
+        "Internal users and read-only tools keep the risk moderate, so the reference baseline is sufficient",
+        "All agent traffic to private resources stays on your network",
+        "State stores are yours to encrypt, back up and retain"
+      ],
+      "tradeoffs": [
+        "Three extra resources to run, and a dedicated subnet that cannot be shared",
+        "The network configuration is fixed at creation. Changing it means redeploying",
+        "More to deploy and troubleshoot than basic setup"
+      ],
+      "watch": [
+        "Size the agent subnet for production, larger than the documented minimum",
+        "Some tools, such as web search and SharePoint, use public paths that bypass the subnet. Disable what you do not need",
+        "Enforce document-level access in retrieval with the user's identity",
+        "Turn on indirect attack detection in guardrails. It is not on by default"
+      ],
+      "alternatives": [
+        { "name": "Managed virtual network", "when": "The team cannot operate the subnet, firewall and DNS." }
+      ],
+      "links": [
+        { "text": "Baseline Microsoft Foundry chat reference architecture", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-microsoft-foundry-chat" },
+        { "text": "Set up private networking for Foundry Agent Service", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/virtual-networks" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_external_hardened": {
+      "type": "result",
+      "title": "Private standard setup plus hardened public front end",
+      "summary": "Keep the private standard setup behind the application and harden the edge for untrusted users: web application firewall, per-user rate and token limits, stricter guardrails with Prompt Shields, and server-side ownership checks on every conversation.",
+      "why": [
+        "External or anonymous users will attempt prompt injection and abuse at volume",
+        "Rate and token limits contain cost from automated abuse",
+        "The agent runtime itself should never be exposed to the internet"
+      ],
+      "tradeoffs": [
+        "Stricter guardrails raise false positives and add latency",
+        "More components at the edge to operate and tune",
+        "Anonymous users give no Entra identity for security trimming or Purview signals"
+      ],
+      "watch": [
+        "Never trust a conversation identifier from the client. Map conversations to users on the server",
+        "The agent's own identity is what every external user effectively borrows. Keep it read-only and narrowly scoped",
+        "Red-team before launch and after each change to tools or instructions",
+        "Decide what is logged from prompts and how long it is kept"
+      ],
+      "alternatives": [
+        { "name": "Gateway in front of models", "when": "You need per-customer token quotas or chargeback as well." }
+      ],
+      "links": [
+        { "text": "Guardrails and controls overview in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/guardrails/guardrails-overview" },
+        { "text": "AI Red Teaming Agent", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/ai-red-teaming-agent" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_action_agent": {
+      "type": "result",
+      "title": "Private standard setup plus tool restrictions and approvals",
+      "summary": "Add action controls to the private baseline: a separate least-privilege identity per agent, an allow-list of tools and operations, human approval for consequential calls, on-behalf-of access where the action is the user's, and guardrails on tool calls and responses.",
+      "why": [
+        "Write-capable tools turn a prompt injection into a real-world action",
+        "Per-agent identity and tool allow-lists bound the blast radius",
+        "Approval puts a person before irreversible steps"
+      ],
+      "tradeoffs": [
+        "Approvals add latency and need durable state while waiting",
+        "On-behalf-of flows need the user token at every hop and do not work for background runs",
+        "More identities and role assignments to manage"
+      ],
+      "watch": [
+        "Model Context Protocol tools require approval by default. Record any decision to switch it off",
+        "Make write tools idempotent, because retries and resumed runs repeat calls",
+        "Guardrail intervention points for tool calls and tool responses may be in preview",
+        "Treat content returned by tools as untrusted input"
+      ],
+      "alternatives": [
+        { "name": "Deterministic workflow for the write step", "when": "The action can be taken by code after the agent proposes it, keeping the model out of the write path." }
+      ],
+      "links": [
+        { "text": "Agent identity concepts in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-identity" },
+        { "text": "Connect to Model Context Protocol servers", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/model-context-protocol" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_regulated_closed": {
+      "type": "result",
+      "title": "Fully private setup with no internet grounding",
+      "summary": "The private standard setup with every outbound path closed: all egress forced through your firewall with a short allow-list, public-path tools blocked by Azure Policy, customer-managed keys, regional or data zone model deployments, and Purview and Defender for AI Services monitoring.",
+      "why": [
+        "Regulated data requires control and evidence for every data flow",
+        "With no internet grounding there is no need for any tool that leaves the compliance boundary",
+        "Policy enforcement stops teams enabling public tools later"
+      ],
+      "tradeoffs": [
+        "Highest build and operating effort of all options",
+        "Fewer tools, models and regions qualify",
+        "Regional deployments have less capacity headroom than global ones"
+      ],
+      "watch": [
+        "Check where each deployment type processes data. Global deployments process anywhere",
+        "Customer-managed keys for prompt agents need the standard setup",
+        "Review abuse monitoring and data retention terms for the models used",
+        "Hosted agent network injection must be set when the Foundry resource is created"
+      ],
+      "alternatives": [
+        { "name": "Controlled egress variant", "when": "A business case for specific external tools is approved." }
+      ],
+      "links": [
+        { "text": "Baseline Microsoft Foundry chat architecture in an Azure landing zone", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-microsoft-foundry-landing-zone" },
+        { "text": "Customer-managed key encryption in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/customer-managed-keys" },
+        { "text": "Purview protections for Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/purview/ai-azure-foundry" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_regulated_controlled_egress": {
+      "type": "result",
+      "title": "Fully private setup with a narrow, governed external path",
+      "summary": "Keep the closed regulated design and open only named exceptions: allow-listed Model Context Protocol servers reached through your firewall or gateway, and web grounding only after a documented risk acceptance, because it sends queries outside the Azure compliance boundary.",
+      "why": [
+        "The use case needs external information, but the data class requires each path to be justified",
+        "Private or gateway-fronted tool servers keep traffic inspectable",
+        "A separate agent or project for external grounding limits what data can reach it"
+      ],
+      "tradeoffs": [
+        "Web search and Bing grounding do not traverse your network, so the firewall cannot inspect them",
+        "Each exception is a standing risk to review",
+        "External content raises indirect prompt injection risk"
+      ],
+      "watch": [
+        "Keep regulated data out of the agent that has web access. Split agents by data class",
+        "Pin and re-approve tool definitions for external servers",
+        "Enable indirect attack detection and treat all external content as untrusted",
+        "Confirm with compliance owners which terms apply to the grounding service"
+      ],
+      "alternatives": [
+        { "name": "Curated internal index", "when": "The external content needed is stable enough to ingest, review and serve from your own search index." }
+      ],
+      "links": [
+        { "text": "Use the web search tool in Foundry Agent Service", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/tools/web-search" },
+        { "text": "Secure access to MCP servers in API Management", "url": "https://learn.microsoft.com/en-us/azure/api-management/secure-mcp-servers" }
+      ],
+      "guide": "ai-architecture"
+    }
+  },
+  "sources": [
+    { "text": "Baseline Microsoft Foundry chat reference architecture", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-microsoft-foundry-chat" },
+    { "text": "How to configure network isolation for Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/how-to/configure-private-link" },
+    { "text": "Set up private networking for Foundry Agent Service", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/virtual-networks" },
+    { "text": "Guardrails and controls overview in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/guardrails/guardrails-overview" },
+    { "text": "AI threat protection in Microsoft Defender for Cloud", "url": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/ai-threat-protection" }
+  ]
+}

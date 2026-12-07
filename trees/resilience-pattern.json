@@ -1,0 +1,522 @@
+{
+  "id": "resilience-pattern",
+  "title": "Choose a resilience pattern",
+  "category": "reliability",
+  "summary": "Go from the failure or load characteristic you face to the pattern or pattern combination that handles it, with the Azure features that implement it.",
+  "intro": "Use this tree when a design must survive a failing dependency, a load spike, a noisy consumer, a half-finished operation or an unhealthy instance or region. Start from the failure you are designing for, not from a pattern name. Most real designs need two or three results from this tree, so run it once for each failure mode.",
+  "assumptions": [
+    "The workload runs on Azure platform services and can use Azure SDK clients, a message broker and a gateway.",
+    "You know, or can find out, whether each operation is safe to repeat.",
+    "Results name patterns from the Azure Architecture Center catalog. Features marked preview should be checked for current status."
+  ],
+  "start": "q_symptom",
+  "nodes": {
+    "q_symptom": {
+      "type": "question",
+      "text": "Which failure or load characteristic are you designing for?",
+      "help": "Pick one and run the tree again for each other failure mode. A failure mode analysis of the critical flows tells you which ones matter.",
+      "options": [
+        { "label": "A remote call fails or times out", "next": "q_fault_duration" },
+        { "label": "Load spikes exceed capacity", "next": "q_spike_sync" },
+        { "label": "One consumer or tenant starves others", "next": "q_tenant_isolation" },
+        { "label": "A multistep operation fails partway", "next": "q_work_undo" },
+        { "label": "An instance, zone or region is unhealthy", "next": "q_scope_outage" }
+      ]
+    },
+    "q_fault_duration": {
+      "type": "question",
+      "text": "How does the dependency usually fail?",
+      "help": "Transient faults correct themselves within moments. Throttling returns HTTP 429 or a similar signal. Anything longer, or of unknown length, needs a different response from simply trying again.",
+      "options": [
+        { "label": "Brief faults that clear when repeated", "next": "q_idempotent" },
+        { "label": "It throttles my requests (HTTP 429)", "next": "q_throttled_batch" },
+        { "label": "Down or slow for seconds, minutes or unknown", "next": "q_degrade" }
+      ]
+    },
+    "q_idempotent": {
+      "type": "question",
+      "text": "Is the operation safe to repeat, so that a duplicate has no extra effect?",
+      "help": "Reads, upserts and deletes by key are usually safe. Creating an order, charging a card or sending a message are not, unless the receiver deduplicates.",
+      "options": [
+        { "label": "Yes, repeating it is harmless", "next": "r_retry_backoff" },
+        { "label": "No, a duplicate causes real harm", "next": "r_idempotency_first" }
+      ]
+    },
+    "q_throttled_batch": {
+      "type": "question",
+      "text": "Is the caller a batch or background process whose send rate you control?",
+      "help": "Bulk imports, migrations, reindexing and fan-out jobs can be slowed down. Interactive user requests usually cannot.",
+      "options": [
+        { "label": "Yes, bulk or background work", "next": "r_rate_limiting" },
+        { "label": "No, interactive requests", "next": "r_retry_backoff" }
+      ]
+    },
+    "q_degrade": {
+      "type": "question",
+      "text": "While the dependency is unavailable, what can the caller do?",
+      "help": "Decide this with the business owner. A cached price, a default recommendation or a clear error may be acceptable. Losing an order is not.",
+      "options": [
+        { "label": "Return a fallback result or fail fast", "next": "r_circuit_breaker" },
+        { "label": "Accept the work now and finish it later", "next": "r_load_leveling" }
+      ]
+    },
+    "q_spike_sync": {
+      "type": "question",
+      "text": "Does the caller need the result in the same request?",
+      "help": "If the caller can receive an acknowledgment now and the result later, a queue can absorb the spike. If not, capacity or admission control has to.",
+      "options": [
+        { "label": "No, it can be processed later", "next": "q_priority" },
+        { "label": "Yes, a synchronous response is required", "next": "q_scale_fast" }
+      ]
+    },
+    "q_priority": {
+      "type": "question",
+      "text": "Do some requests need to be processed sooner than others?",
+      "help": "For example premium and standard customers, or interactive work and bulk work sharing the same back end.",
+      "options": [
+        { "label": "Yes, there are service classes", "next": "r_priority_queue" },
+        { "label": "No, all work is equal", "next": "r_load_leveling" }
+      ]
+    },
+    "q_scale_fast": {
+      "type": "question",
+      "text": "Can capacity be added before users are affected?",
+      "help": "Autoscale takes time to detect load and start instances. Some limits cannot be scaled at all, such as a quota, a licensed back end or a database tier ceiling.",
+      "options": [
+        { "label": "Yes, spikes are gradual or predictable", "next": "r_autoscale_health" },
+        { "label": "No, spikes are sudden or capacity is capped", "next": "r_throttling" }
+      ]
+    },
+    "q_tenant_isolation": {
+      "type": "question",
+      "text": "Where does the contention happen, and how strong must the isolation be?",
+      "help": "Contention inside your own process is a client-side problem. Contention between tenants of a shared service is a resource governance problem.",
+      "options": [
+        { "label": "In my caller: shared threads or connections", "next": "r_bulkhead" },
+        { "label": "Between tenants: fair limits are enough", "next": "r_throttling" },
+        { "label": "Between tenants: hard isolation is required", "next": "r_deployment_stamps" }
+      ]
+    },
+    "q_work_undo": {
+      "type": "question",
+      "text": "What must happen to the work already completed when a later step fails?",
+      "help": "Undo means a business action such as cancel, release or refund, not a database rollback. Some steps cannot be undone at all.",
+      "options": [
+        { "label": "Undo it: a few steps with clear undo actions", "next": "r_compensating_transaction" },
+        { "label": "Long-running workflow that needs supervision", "next": "r_durable_orchestration" },
+        { "label": "It cannot be undone and must finish", "next": "r_durable_orchestration" }
+      ]
+    },
+    "q_scope_outage": {
+      "type": "question",
+      "text": "What scope of outage must the workload keep serving through?",
+      "help": "Take this from the recovery objectives and the failure mode analysis. Each wider scope costs more.",
+      "options": [
+        { "label": "An instance, node or availability zone", "next": "r_health_redundancy" },
+        { "label": "A whole region", "next": "q_active_active" }
+      ]
+    },
+    "q_active_active": {
+      "type": "question",
+      "text": "Can every region serve any user's request, with data replicated to all regions?",
+      "help": "Data residency rules, tenants pinned to a location, or state that cannot be replicated with acceptable consistency all mean the answer is no.",
+      "options": [
+        { "label": "Yes, any region can serve anyone", "next": "r_geode" },
+        { "label": "No, users or data are pinned to a location", "next": "r_deployment_stamps" }
+      ]
+    },
+    "r_retry_backoff": {
+      "type": "result",
+      "title": "Retry with bounded exponential backoff",
+      "summary": "Retry a limited number of times with increasing, randomized delays, honor the Retry-After header, and then fail. Use the retry built into the Azure SDK clients before writing your own.",
+      "why": [
+        "The faults are short lived and repeating the operation is safe.",
+        "Azure SDK client libraries already implement configurable retry policies for their services.",
+        "Bounded attempts and backoff stop a brief fault from becoming a retry storm."
+      ],
+      "tradeoffs": [
+        "Adds latency to failed calls, so the total retry time must fit inside the caller's timeout.",
+        "Retries at more than one layer multiply. Choose one layer to own retries for each call path."
+      ],
+      "watch": [
+        "Do not retry validation or business errors such as HTTP 400.",
+        "Frequent throttling is a capacity signal. Raise the quota or scale the dependency instead of retrying harder.",
+        "Add a circuit breaker if the fault can last longer than the retry window.",
+        "Azure Container Apps service discovery resiliency policies are in preview."
+      ],
+      "alternatives": [
+        { "name": "Circuit Breaker", "when": "Faults last longer than a few retries or callers pile up while waiting." },
+        { "name": "Rate Limiting", "when": "The failures are throttling responses to bulk work you control." }
+      ],
+      "links": [
+        { "text": "Retry pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/retry" },
+        { "text": "Transient fault handling", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/transient-faults" },
+        { "text": "Retry Storm antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/retry-storm/" }
+      ],
+      "guide": "patterns"
+    },
+    "r_idempotency_first": {
+      "type": "result",
+      "title": "Make the operation idempotent, then retry",
+      "summary": "Add an idempotency key and a deduplication check at the receiver before enabling any retry. This is the Idempotent Consumer pattern for messages and an idempotency key for HTTP calls.",
+      "why": [
+        "A timeout does not tell the caller whether the operation ran, so a blind retry can double the effect.",
+        "At-least-once delivery from brokers such as Azure Service Bus means duplicates will arrive anyway."
+      ],
+      "tradeoffs": [
+        "Needs a durable deduplication record written atomically with the business change, and a retention policy for those records.",
+        "Every downstream call made by the receiver needs the same protection."
+      ],
+      "watch": [
+        "Use a stable business identifier as the key, for example the Service Bus MessageId set to an order identifier.",
+        "Service Bus duplicate detection filters at the transport layer and is not a substitute for idempotent consumer logic.",
+        "Prefer naturally idempotent operations such as upserts where the data model allows."
+      ],
+      "alternatives": [
+        { "name": "No automatic retry", "when": "Idempotency cannot be added. Surface the failure and reconcile, or use a compensating action." }
+      ],
+      "links": [
+        { "text": "Idempotent Consumer pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer" },
+        { "text": "Service Bus duplicate detection", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/duplicate-detection" }
+      ],
+      "guide": "patterns"
+    },
+    "r_circuit_breaker": {
+      "type": "result",
+      "title": "Circuit Breaker with a defined fallback, plus Bulkhead",
+      "summary": "Wrap the dependency in a circuit breaker so callers fail fast when it is down, and decide in advance what the caller returns while the circuit is open. Isolate the dependency's connections so it cannot exhaust shared resources.",
+      "why": [
+        "The fault lasts longer than a retry window, so continued attempts only hold threads and slow recovery.",
+        "Failing fast keeps the caller responsive and gives the dependency room to recover.",
+        "A planned fallback turns an outage into degraded service."
+      ],
+      "tradeoffs": [
+        "Thresholds and open duration need tuning per dependency and must be observable.",
+        "Callers must handle the open state, and stale or default data must be acceptable to the business."
+      ],
+      "watch": [
+        "Use one breaker per independent dependency or shard, not one for a whole resource type.",
+        "Set call timeouts shorter than the default so the breaker sees failures quickly.",
+        "Raise an alert when a circuit opens.",
+        "Options include Azure API Management backend circuit breaker rules, the .NET resilience libraries built on Polly, Dapr resiliency policies and a service mesh on AKS."
+      ],
+      "alternatives": [
+        { "name": "Queue-Based Load Leveling", "when": "The work can be accepted now and completed when the dependency returns." },
+        { "name": "Platform health probes", "when": "A load balancer or global router already removes the unhealthy back end." }
+      ],
+      "links": [
+        { "text": "Circuit Breaker pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/circuit-breaker" },
+        { "text": "Bulkhead pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead" },
+        { "text": "API Management backends and circuit breaker", "url": "https://learn.microsoft.com/en-us/azure/api-management/backends" }
+      ],
+      "guide": "patterns"
+    },
+    "r_rate_limiting": {
+      "type": "result",
+      "title": "Rate Limiting on the client side",
+      "summary": "Control your own send rate so it stays inside the throttled service's limits. Buffer the work in a durable queue and release it at a governed rate instead of sending and retrying.",
+      "why": [
+        "The caller is bulk or background work, so it can be slowed without hurting users.",
+        "Sending at the allowed rate gives higher and more predictable throughput than repeated rejections and retries."
+      ],
+      "tradeoffs": [
+        "Work is deferred, so completion time grows with the backlog.",
+        "Several processes that share one limit must coordinate their share."
+      ],
+      "watch": [
+        "Limits can be expressed as request count, data volume or cost units such as Azure Cosmos DB request units. Meter the same thing the service meters.",
+        "Keep retry handling for the throttling errors that still occur.",
+        "Microsoft's example divides capacity between processors with Azure Storage blob leases."
+      ],
+      "alternatives": [
+        { "name": "More capacity", "when": "The limit is a quota or tier you can raise and the cost is justified." }
+      ],
+      "links": [
+        { "text": "Rate Limiting pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/rate-limiting-pattern" }
+      ],
+      "guide": "patterns"
+    },
+    "r_load_leveling": {
+      "type": "result",
+      "title": "Queue-Based Load Leveling with Competing Consumers",
+      "summary": "Put a durable queue such as an Azure Service Bus queue between intake and processing. Scale consumers on queue length, cap their concurrency, and send poison messages to the dead-letter queue.",
+      "why": [
+        "The work does not need to finish inside the request, so a queue can absorb the spike or the outage.",
+        "Accepted work is preserved while the back end is slow or unavailable.",
+        "Consumers on Azure Functions or Azure Container Apps scale with the backlog and back to a minimum when it is empty."
+      ],
+      "tradeoffs": [
+        "The caller gets an acknowledgment, not a result. Add Asynchronous Request-Reply if it needs status.",
+        "Delivery is at least once and order is not preserved, so consumers must be idempotent."
+      ],
+      "watch": [
+        "If the average arrival rate exceeds the processing rate the backlog grows without limit. Alert on queue depth and message age.",
+        "Uncapped consumer autoscale moves the overload to the next dependency.",
+        "Use Service Bus sessions (the Sequential Convoy pattern) when related messages must be processed in order.",
+        "Assign an owner to the dead-letter queue."
+      ],
+      "alternatives": [
+        { "name": "Priority Queue", "when": "Some work must be processed ahead of the rest." },
+        { "name": "Throttling", "when": "The caller must have a synchronous answer." }
+      ],
+      "links": [
+        { "text": "Queue-Based Load Leveling pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling" },
+        { "text": "Competing Consumers pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/competing-consumers" },
+        { "text": "Asynchronous Request-Reply pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply" }
+      ],
+      "guide": "messaging"
+    },
+    "r_priority_queue": {
+      "type": "result",
+      "title": "Priority Queue on Service Bus",
+      "summary": "Separate work by priority into different queues or topic subscriptions and give higher priorities larger or dedicated consumer pools. Combine with load leveling so bursts of low-priority work cannot delay critical work.",
+      "why": [
+        "Different classes of work have different latency or service-level targets.",
+        "Separate channels let you scale and protect each class on its own."
+      ],
+      "tradeoffs": [
+        "More queues and consumer pools to operate and pay for.",
+        "Low-priority work can starve unless it has a guaranteed minimum share."
+      ],
+      "watch": [
+        "Azure Service Bus does not provide a single queue with built-in priorities. Microsoft's sample uses one topic with a subscription per priority.",
+        "Define the priority levels and who may assign them, or everything becomes high priority.",
+        "Monitor depth and processing latency per priority."
+      ],
+      "alternatives": [
+        { "name": "Throttling by tenant tier", "when": "Work is synchronous and cannot be queued." }
+      ],
+      "links": [
+        { "text": "Priority Queue pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/priority-queue" }
+      ],
+      "guide": "messaging"
+    },
+    "r_autoscale_health": {
+      "type": "result",
+      "title": "Autoscale with health endpoint monitoring",
+      "summary": "Scale out on a leading metric and let the load balancer route only to instances that report ready. Pre-scale for known events. Keep throttling as a backstop for the gap before new capacity arrives.",
+      "why": [
+        "The response must be synchronous, so capacity has to meet the demand.",
+        "Spikes are gradual or predictable enough for scale-out to keep up.",
+        "Readiness probes stop traffic reaching instances that are still starting."
+      ],
+      "tradeoffs": [
+        "You pay for headroom or accept a short degradation while instances start.",
+        "Scale rules need load testing and regular review."
+      ],
+      "watch": [
+        "Check that every dependency, quota and database tier can take the scaled-out load.",
+        "Separate liveness from readiness checks, and avoid deep checks that remove all instances when one shared dependency fails.",
+        "Set a maximum instance count to bound cost."
+      ],
+      "alternatives": [
+        { "name": "Throttling", "when": "Spikes arrive faster than instances can start, or a hard limit caps capacity." },
+        { "name": "Queue-Based Load Leveling", "when": "The response can be made asynchronous." }
+      ],
+      "links": [
+        { "text": "Autoscaling guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/auto-scaling" },
+        { "text": "Health Endpoint Monitoring pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/health-endpoint-monitoring" }
+      ],
+      "guide": "performance"
+    },
+    "r_throttling": {
+      "type": "result",
+      "title": "Throttling at the gateway or service boundary",
+      "summary": "Meter requests per caller or tenant and reject or defer the excess with HTTP 429 and a Retry-After value. Azure API Management rate limit and quota policies do this without application code.",
+      "why": [
+        "Demand can exceed capacity faster than scaling can respond, or capacity is capped.",
+        "Per-principal limits stop one caller from consuming everyone's share.",
+        "Rejecting early is cheaper than failing late after the system saturates."
+      ],
+      "tradeoffs": [
+        "Some legitimate requests are refused, so clients must back off and retry.",
+        "Limits need tuning and must be changeable at runtime."
+      ],
+      "watch": [
+        "Set limits from the component that saturates first, not from a round number.",
+        "Publish the limits to consumers so that they can handle rejections.",
+        "For language model back ends, limit by tokens with the API Management token limit policy.",
+        "Web application firewall rate rules and Azure DDoS Protection handle malicious volume at the edge and complement application throttling."
+      ],
+      "alternatives": [
+        { "name": "Deployment Stamps", "when": "Tenants need hard isolation, not fair sharing." },
+        { "name": "Graceful degradation", "when": "Turning off non-essential features frees enough capacity." }
+      ],
+      "links": [
+        { "text": "Throttling pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling" },
+        { "text": "API Management rate limit by key policy", "url": "https://learn.microsoft.com/en-us/azure/api-management/rate-limit-by-key-policy" },
+        { "text": "Noisy Neighbor antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/noisy-neighbor/noisy-neighbor" }
+      ],
+      "guide": "integration"
+    },
+    "r_bulkhead": {
+      "type": "result",
+      "title": "Bulkhead: isolated resource pools per dependency",
+      "summary": "Give each dependency its own connection pool, concurrency limit or worker pool so that a slow one cannot consume the resources needed to call the others. Add a circuit breaker to each pool.",
+      "why": [
+        "The contention is inside the caller, where requests to a slow service hold shared threads and connections.",
+        "Isolation keeps the unaffected features working."
+      ],
+      "tradeoffs": [
+        "Each pool holds spare capacity, so overall resource use is less efficient.",
+        "More configuration and more metrics to watch."
+      ],
+      "watch": [
+        "Size each pool from measured concurrency.",
+        "On AKS and Azure Container Apps, set CPU and memory limits per container so one component cannot starve its neighbors.",
+        "For AI workloads, use separate model deployments per workload or tenant so one consumer cannot exhaust shared quota.",
+        "Use separate queues with dedicated consumers to isolate asynchronous work."
+      ],
+      "alternatives": [
+        { "name": "Throttling", "when": "The contention is between callers of your service, not inside your client." }
+      ],
+      "links": [
+        { "text": "Bulkhead pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/bulkhead" }
+      ],
+      "guide": "patterns"
+    },
+    "r_deployment_stamps": {
+      "type": "result",
+      "title": "Deployment Stamps with tenant or data-aware routing",
+      "summary": "Deploy several independent copies of the application and its data, each serving a defined set of tenants or a location, and route each request to its stamp. A failure or overload stays inside one stamp.",
+      "why": [
+        "Hard isolation or data placement rules out one shared deployment.",
+        "Each stamp is a bounded scale unit and a bounded blast radius.",
+        "Stamps can be placed in the regions where tenants or data must stay."
+      ],
+      "tradeoffs": [
+        "Infrastructure and operations cost multiplies with the number of stamps.",
+        "Needs full deployment automation, a tenant-to-stamp map and cross-stamp monitoring."
+      ],
+      "watch": [
+        "Stamps are not redundant across regions on their own. Each stamp still needs its own zone redundancy and disaster recovery plan.",
+        "Microsoft advises deploying at least two stamps, so that single-stamp assumptions are not hard-coded into code or configuration.",
+        "The routing layer and any shared components become the remaining single points of failure.",
+        "Typical building blocks are Azure Front Door and API Management for routing, with stamps defined in Bicep."
+      ],
+      "alternatives": [
+        { "name": "Geode", "when": "Any region may serve any user and data can be replicated everywhere." },
+        { "name": "Sharding", "when": "Only the data tier needs to scale or be separated." }
+      ],
+      "links": [
+        { "text": "Deployment Stamps pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/deployment-stamp" },
+        { "text": "Architectural considerations for a multitenant solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/overview" }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_compensating_transaction": {
+      "type": "result",
+      "title": "Compensating Transaction within a Saga",
+      "summary": "Record an undo action for each completed step and run those actions when a later step fails. Retry transient failures first and compensate only when forward progress is impossible.",
+      "why": [
+        "The steps span services or stores, so a single database rollback is not available.",
+        "Each step has a clear business undo, such as cancel, release or refund."
+      ],
+      "tradeoffs": [
+        "The system is visibly inconsistent between the failure and the end of compensation.",
+        "Compensation can fail too, so its steps must be idempotent and its progress stored durably."
+      ],
+      "watch": [
+        "Identify steps that cannot be undone and place them after all critical validations.",
+        "Store compensation records durably. Microsoft's example keeps them in Azure Cosmos DB and drives steps through Azure Service Bus.",
+        "Send failed compensations to a dead-letter queue with an alert, and provide a path for human review."
+      ],
+      "alternatives": [
+        { "name": "Scheduler Agent Supervisor", "when": "The workflow is long running and needs active detection of stuck steps." },
+        { "name": "Single database transaction", "when": "The data can be brought inside one transactional boundary." }
+      ],
+      "links": [
+        { "text": "Compensating Transaction pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction" },
+        { "text": "Saga pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/saga" }
+      ],
+      "guide": "patterns"
+    },
+    "r_durable_orchestration": {
+      "type": "result",
+      "title": "Scheduler Agent Supervisor with a durable orchestrator",
+      "summary": "Run the workflow in a durable orchestrator that records the state of every step, retries failures and detects steps that exceed their deadline. Azure Durable Functions or Azure Logic Apps provide the scheduler role.",
+      "why": [
+        "The workflow must reach a final state even if a process crashes partway through.",
+        "Recorded state lets a supervisor find stalled steps and resume, retry or compensate them."
+      ],
+      "tradeoffs": [
+        "The pattern is hard to implement and test by hand. Use a workflow engine instead of building the state machine yourself.",
+        "Long-running workflows span deployments, so orchestration code and state need versioning."
+      ],
+      "watch": [
+        "Every step may run more than once and must be idempotent.",
+        "Retry limits at the agent, orchestrator, SDK and broker layers multiply. Set them together.",
+        "Limit how much work is in flight, because the pattern has no admission control of its own.",
+        "Microsoft documents Durable Task Scheduler as the recommended storage provider for Durable Functions."
+      ],
+      "alternatives": [
+        { "name": "Compensating Transaction in a simple saga", "when": "There are only a few steps and choreography through events is easy to follow." }
+      ],
+      "links": [
+        { "text": "Scheduler Agent Supervisor pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/scheduler-agent-supervisor" },
+        { "text": "Durable Functions overview", "url": "https://learn.microsoft.com/en-us/azure/durable-task/durable-functions/durable-functions-overview" }
+      ],
+      "guide": "integration"
+    },
+    "r_health_redundancy": {
+      "type": "result",
+      "title": "Health Endpoint Monitoring over zone-redundant instances",
+      "summary": "Run at least enough instances across availability zones to lose one zone, and let the platform route by health endpoint. Expose separate liveness and readiness endpoints that test what the instance needs in order to serve.",
+      "why": [
+        "Instance and zone failures are handled by redundancy and by routing traffic away from unhealthy instances.",
+        "Health endpoints give load balancers and orchestrators the signal to remove and replace instances."
+      ],
+      "tradeoffs": [
+        "Redundant instances cost more than a single one.",
+        "Health checks add load and must be secured against public access."
+      ],
+      "watch": [
+        "A readiness check that calls a shared dependency can take every instance out of rotation at once.",
+        "Confirm that each service in the path is zone redundant in the chosen region and tier.",
+        "Features to check include App Service health check, probes on AKS and Azure Container Apps, and Application Gateway or Azure Front Door probes."
+      ],
+      "alternatives": [
+        { "name": "Geode or a second region", "when": "The workload must also survive the loss of a whole region." }
+      ],
+      "links": [
+        { "text": "Health Endpoint Monitoring pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/health-endpoint-monitoring" },
+        { "text": "App Service health check", "url": "https://learn.microsoft.com/en-us/azure/app-service/monitor-instances-health-check" },
+        { "text": "Azure availability zones", "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview" }
+      ],
+      "guide": "reliability-fundamentals"
+    },
+    "r_geode": {
+      "type": "result",
+      "title": "Geode: active-active regions over replicated data",
+      "summary": "Deploy identical nodes in several regions behind a global router, over a data store that accepts writes in every region. Any node serves any request, so the loss of a region removes capacity, not the service.",
+      "why": [
+        "Every region can serve every user and the data can be replicated to all of them.",
+        "Requests are served close to the user and routed away from unhealthy regions."
+      ],
+      "tradeoffs": [
+        "The application must tolerate replication lag and resolve conflicting writes.",
+        "Compute and data are paid for in every region."
+      ],
+      "watch": [
+        "Typical building blocks are Azure Front Door for routing and Azure Cosmos DB for NoSQL with multi-region writes.",
+        "Global dependencies such as the router, DNS and identity become the remaining shared failure points.",
+        "Size each region to absorb the load of a failed one, and test regional failover under representative load."
+      ],
+      "alternatives": [
+        { "name": "Deployment Stamps", "when": "Users or data must stay in specific regions." },
+        { "name": "Active-passive disaster recovery", "when": "The recovery objectives allow minutes or hours of failover and active-active cost is not justified." }
+      ],
+      "links": [
+        { "text": "Geode pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/geodes" },
+        { "text": "Mission-critical workloads", "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/mission-critical-overview" }
+      ],
+      "guide": "dr-strategies"
+    }
+  },
+  "sources": [
+    { "text": "Cloud design patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/" },
+    { "text": "Architecture design patterns that support reliability", "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/design-patterns" },
+    { "text": "Transient fault handling", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/transient-faults" },
+    { "text": "Antipatterns for cloud applications", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/" }
+  ]
+}

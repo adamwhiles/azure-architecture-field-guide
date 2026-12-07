@@ -1,0 +1,567 @@
+{
+  "id": "egress-design",
+  "title": "Design outbound (egress) connectivity",
+  "category": "networking",
+  "summary": "NAT gateway, Azure Firewall, a third-party firewall, forced tunneling to on-premises, load balancer outbound rules or a service-specific option.",
+  "intro": "Use this tree for each workload subnet or platform service that needs to reach the internet or Azure public endpoints. New virtual networks default to private subnets, so every subnet needs an explicit answer. Know whether policy requires inspection and where.",
+  "assumptions": [
+    "Access to Azure platform services uses private endpoints where possible, which removes that traffic from the egress question.",
+    "A network security group outbound rule backs up any routing-based control, because routes can be withdrawn."
+  ],
+  "start": "q_inspect",
+  "nodes": {
+    "q_inspect": {
+      "type": "question",
+      "text": "Must outbound traffic be filtered or inspected: FQDN or URL rules, TLS inspection, intrusion prevention, central logging?",
+      "help": "In an enterprise landing zone the answer is almost always yes, and the platform already supplies a default route to a firewall.",
+      "options": [
+        {
+          "label": "Yes, policy requires it",
+          "next": "q_where"
+        },
+        {
+          "label": "No, it only needs to reach out",
+          "next": "q_kind"
+        }
+      ]
+    },
+    "q_kind": {
+      "type": "question",
+      "text": "What needs the outbound access?",
+      "help": "Managed networks include Azure Machine Learning and Microsoft Foundry managed virtual networks, where the service owns the egress path.",
+      "options": [
+        {
+          "label": "Virtual machines or scale sets",
+          "next": "q_fixed_ip"
+        },
+        {
+          "label": "AKS, Container Apps or App Service",
+          "next": "r_service_nat"
+        },
+        {
+          "label": "A service with a managed network",
+          "next": "r_managed_network"
+        }
+      ]
+    },
+    "q_fixed_ip": {
+      "type": "question",
+      "text": "Do destinations allow-list your source IP address, or does the workload open many concurrent outbound connections?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_nat_gateway"
+        },
+        {
+          "label": "No, and a public load balancer exists",
+          "next": "r_lb_outbound"
+        },
+        {
+          "label": "No, minimal outbound use",
+          "next": "r_nat_gateway"
+        }
+      ]
+    },
+    "q_where": {
+      "type": "question",
+      "text": "Where does policy say inspection must happen today?",
+      "options": [
+        {
+          "label": "In Azure",
+          "next": "q_features"
+        },
+        {
+          "label": "On-premises firewalls",
+          "next": "q_onprem_fit"
+        }
+      ]
+    },
+    "q_onprem_fit": {
+      "type": "question",
+      "text": "Does the workload use services that need direct access to Microsoft control planes, or is it latency-sensitive?",
+      "help": "Examples: AKS, API Management in a virtual network, Application Gateway v2, Azure Databricks, Azure Virtual Desktop, and streaming calls to AI models.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_forced_tunnel_exceptions"
+        },
+        {
+          "label": "No",
+          "next": "r_forced_tunnel"
+        }
+      ]
+    },
+    "q_features": {
+      "type": "question",
+      "text": "Which inspection capability is mandatory for this traffic?",
+      "options": [
+        {
+          "label": "FQDN filtering and threat intelligence",
+          "next": "q_snat"
+        },
+        {
+          "label": "TLS inspection, IDPS or URL paths",
+          "next": "q_vendor"
+        },
+        {
+          "label": "User identity or vendor-specific features",
+          "next": "r_third_party"
+        }
+      ]
+    },
+    "q_vendor": {
+      "type": "question",
+      "text": "Is there a requirement to keep an existing firewall vendor's policy and tooling for this traffic?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_third_party"
+        },
+        {
+          "label": "No",
+          "next": "r_azfw_premium"
+        }
+      ]
+    },
+    "q_snat": {
+      "type": "question",
+      "text": "Will many workloads share the firewall for high-volume outbound connections to the same destinations?",
+      "help": "Each firewall public IP address provides a fixed number of SNAT ports per instance. Port exhaustion shows up as intermittent connection failures.",
+      "options": [
+        {
+          "label": "Yes, firewall in a hub virtual network",
+          "next": "r_azfw_natgw"
+        },
+        {
+          "label": "Yes, firewall in a Virtual WAN hub",
+          "next": "r_azfw_standard"
+        },
+        {
+          "label": "No",
+          "next": "r_azfw_standard"
+        }
+      ]
+    },
+    "r_nat_gateway": {
+      "type": "result",
+      "title": "NAT gateway on the subnet (StandardV2 for zone redundancy)",
+      "summary": "Attach a NAT gateway to the subnet for outbound access with stable public IP addresses and a large SNAT port pool. Choose StandardV2 where available for zone redundancy and IPv6.",
+      "why": [
+        "Gives predictable source IP addresses that destinations can allow-list.",
+        "Provides 64,512 SNAT ports per public IP address, with up to 16 addresses.",
+        "Works with private subnets, which have no default outbound access."
+      ],
+      "tradeoffs": [
+        "No filtering or inspection: anything the network security group allows can leave.",
+        "Hourly and per-GB charges for each NAT gateway."
+      ],
+      "watch": [
+        "The Standard SKU is zonal. StandardV2 is zone-redundant but cannot be reached by in-place upgrade from Standard and is missing in a few regions.",
+        "StandardV2 needs StandardV2 public IP addresses.",
+        "A user-defined default route to a firewall takes precedence over the NAT gateway for that traffic."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall",
+          "when": "Outbound traffic must be filtered by FQDN or logged centrally."
+        },
+        {
+          "name": "Load balancer outbound rules",
+          "when": "A public Standard Load Balancer already fronts the virtual machines."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure NAT Gateway SKUs",
+          "url": "https://learn.microsoft.com/en-us/azure/nat-gateway/nat-sku"
+        },
+        {
+          "text": "What is Azure NAT Gateway?",
+          "url": "https://learn.microsoft.com/en-us/azure/nat-gateway/nat-overview"
+        },
+        {
+          "text": "Default outbound access in Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/default-outbound-access"
+        }
+      ],
+      "guide": "network-topology"
+    },
+    "r_lb_outbound": {
+      "type": "result",
+      "title": "Standard Load Balancer outbound rules",
+      "summary": "Reuse the public Standard Load Balancer that already fronts the virtual machines and define explicit outbound rules with manual port allocation.",
+      "why": [
+        "No extra resource when a public load balancer is already present.",
+        "Outbound and inbound share known public IP addresses."
+      ],
+      "tradeoffs": [
+        "SNAT ports are divided among back-end instances by hand, which is easy to exhaust as the pool grows.",
+        "No filtering or inspection."
+      ],
+      "watch": [
+        "Microsoft positions NAT gateway as the preferred method for outbound access: move when port pressure appears.",
+        "A NAT gateway on the subnet takes over outbound traffic from the load balancer."
+      ],
+      "alternatives": [
+        {
+          "name": "NAT gateway",
+          "when": "Outbound connection volume grows or you want zone-redundant egress."
+        }
+      ],
+      "links": [
+        {
+          "text": "Default outbound access in Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/default-outbound-access"
+        },
+        {
+          "text": "What is Azure NAT Gateway?",
+          "url": "https://learn.microsoft.com/en-us/azure/nat-gateway/nat-overview"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_service_nat": {
+      "type": "result",
+      "title": "The service's own egress option, usually with NAT gateway",
+      "summary": "Use the egress model the service documents: an AKS outbound type (managed or user-assigned NAT gateway), NAT gateway on the App Service integration subnet, or NAT gateway on a Container Apps workload profiles environment.",
+      "why": [
+        "Platform services manage their own nodes and need egress configured through the service, not around it.",
+        "NAT gateway gives these services the SNAT scale that load balancer egress lacks."
+      ],
+      "tradeoffs": [
+        "No inspection of outbound traffic.",
+        "Each service has its own rules about which route and NAT settings it supports."
+      ],
+      "watch": [
+        "AKS managed NAT gateway defaults to StandardV2 from API version 2026-06-01.",
+        "Container Apps supports user-defined routes and NAT gateway only in workload profiles environments.",
+        "Changing an AKS outbound type later is a cluster-level operation: decide early."
+      ],
+      "alternatives": [
+        {
+          "name": "AKS outbound type userDefinedRouting",
+          "when": "Egress must pass through a firewall."
+        },
+        {
+          "name": "Network isolated AKS cluster",
+          "when": "The cluster must have no outbound internet path at all."
+        }
+      ],
+      "links": [
+        {
+          "text": "Customize cluster egress with outbound types in AKS",
+          "url": "https://learn.microsoft.com/en-us/azure/aks/egress-outboundtype"
+        },
+        {
+          "text": "User-defined routes in Azure Container Apps",
+          "url": "https://learn.microsoft.com/en-us/azure/container-apps/user-defined-routes"
+        },
+        {
+          "text": "App Service virtual network integration",
+          "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-vnet-integration"
+        }
+      ],
+      "guide": "containers"
+    },
+    "r_managed_network": {
+      "type": "result",
+      "title": "The service's managed network outbound rules",
+      "summary": "For services that run in a Microsoft-managed virtual network, control egress with the service's isolation mode and outbound rules. That traffic does not pass through your hub.",
+      "why": [
+        "The service owns the network, so your routes and firewalls do not apply to it.",
+        "An approved-outbound-only mode gives an allow list without building anything in your hub."
+      ],
+      "tradeoffs": [
+        "Your central firewall and its logs do not see this traffic.",
+        "FQDN outbound rules in a managed network use a managed firewall that adds cost."
+      ],
+      "watch": [
+        "Security teams must review these rules separately from hub firewall policy.",
+        "Reaching your own private resources from the managed network needs managed private endpoints."
+      ],
+      "alternatives": [
+        {
+          "name": "Compute in your own virtual network",
+          "when": "Policy demands that all egress passes your central firewall."
+        }
+      ],
+      "links": [
+        {
+          "text": "Workspace managed virtual network isolation",
+          "url": "https://learn.microsoft.com/en-us/azure/machine-learning/how-to-managed-network"
+        }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_azfw_standard": {
+      "type": "result",
+      "title": "Azure Firewall Standard as the default route",
+      "summary": "Send the subnet's default route to Azure Firewall Standard in the hub and allow outbound destinations by FQDN, with threat intelligence in deny mode.",
+      "why": [
+        "FQDN filtering, web categories, DNS proxy and threat intelligence cover most egress control requirements.",
+        "A managed, zone-redundant service with no appliances to operate."
+      ],
+      "tradeoffs": [
+        "Hourly and per-GB charges, and a shared dependency for every spoke.",
+        "No TLS inspection or intrusion prevention in this SKU."
+      ],
+      "watch": [
+        "Each public IP address gives 2,496 SNAT ports per firewall instance: add addresses as outbound volume grows.",
+        "In a Virtual WAN hub NAT gateway is not supported, and the outbound address used is chosen by the platform.",
+        "Enable DNS proxy and point spokes at the firewall for FQDN network rules.",
+        "Standard can be changed to Premium in place later."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall Premium",
+          "when": "TLS inspection, IDPS or URL path filtering becomes a requirement."
+        },
+        {
+          "name": "Azure Firewall Basic",
+          "when": "A small environment with throughput under 250 Mbps."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall features by SKU",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/features-by-sku"
+        },
+        {
+          "text": "Choose the right Azure Firewall SKU",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/choose-firewall-sku"
+        },
+        {
+          "text": "Secured virtual hubs and hub virtual networks compared",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall-manager/vhubs-and-vnets"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_azfw_natgw": {
+      "type": "result",
+      "title": "Azure Firewall with a NAT gateway on the firewall subnet",
+      "summary": "Use Azure Firewall in the hub virtual network for filtering and attach a NAT gateway to AzureFirewallSubnet so outbound connections use the NAT gateway's port pool.",
+      "why": [
+        "Removes SNAT port exhaustion without adding many public IP addresses to the firewall.",
+        "Gives a small, stable set of outbound IP addresses for partner allow lists."
+      ],
+      "tradeoffs": [
+        "One more resource in the egress path to pay for and monitor.",
+        "Works only in a hub virtual network, not in a Virtual WAN secured hub."
+      ],
+      "watch": [
+        "Use a StandardV2 NAT gateway with a zone-redundant firewall. A Standard NAT gateway is zonal.",
+        "Inbound destination NAT still uses the firewall's own public IP addresses."
+      ],
+      "alternatives": [
+        {
+          "name": "More firewall public IP addresses",
+          "when": "The firewall is in a Virtual WAN hub."
+        }
+      ],
+      "links": [
+        {
+          "text": "Scale SNAT ports with Azure NAT Gateway",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/integrate-with-nat-gateway"
+        },
+        {
+          "text": "Azure NAT Gateway SKUs",
+          "url": "https://learn.microsoft.com/en-us/azure/nat-gateway/nat-sku"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_azfw_premium": {
+      "type": "result",
+      "title": "Azure Firewall Premium as the default route",
+      "summary": "Send the default route to Azure Firewall Premium and enable TLS inspection, IDPS and URL filtering for the traffic that policy names.",
+      "why": [
+        "Premium is the only SKU with TLS inspection, signature-based IDPS and full URL path filtering.",
+        "Still a managed service with Firewall Policy as code."
+      ],
+      "tradeoffs": [
+        "Higher fixed cost than Standard.",
+        "TLS inspection needs an intermediate certificate authority that clients trust, and adds latency."
+      ],
+      "watch": [
+        "Exclude destinations that forbid inspection, such as the AKS API server tunnel and Azure Virtual Desktop service traffic.",
+        "IDPS in alert and deny mode and TLS inspection lower maximum throughput: check the performance page.",
+        "Prescale before known peaks or cutovers."
+      ],
+      "alternatives": [
+        {
+          "name": "Third-party NGFW",
+          "when": "You need user-identity policy or one rule base shared with on-premises."
+        },
+        {
+          "name": "Azure Firewall Standard",
+          "when": "The requirement turns out to be FQDN filtering only."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall Premium features",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/premium-features"
+        },
+        {
+          "text": "Azure Firewall performance",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/firewall-performance"
+        },
+        {
+          "text": "Azure Firewall prescaling",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/prescaling"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_third_party": {
+      "type": "result",
+      "title": "Third-party NGFW as the default route",
+      "summary": "Send the default route to the vendor firewall, deployed in the model your topology supports: integrated appliance or SaaS firewall in a Virtual WAN hub, or appliance VMs behind a load balancer in a hub virtual network.",
+      "why": [
+        "Meets requirements Azure Firewall does not cover, such as user-identity policy or vendor-specific inspection.",
+        "One policy model and operations team across cloud and on-premises."
+      ],
+      "tradeoffs": [
+        "Licenses plus compute or infrastructure units, and an appliance lifecycle to run unless the vendor does.",
+        "Virtual WAN restricts you to listed vendors and one product per hub."
+      ],
+      "watch": [
+        "Appliance VMs need a high availability design and SNAT or symmetric routing for internet flows.",
+        "Add a NAT gateway for egress scale behind appliance VMs.",
+        "Use the firewall and inspection tree to choose the deployment model."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall Premium",
+          "when": "Its TLS inspection and IDPS meet the requirement and you want a managed service."
+        }
+      ],
+      "links": [
+        {
+          "text": "Deploy highly available NVAs",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/network-virtual-appliance-high-availability"
+        },
+        {
+          "text": "About NVAs in a Virtual WAN hub",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-nva-hub"
+        },
+        {
+          "text": "Configure Palo Alto Networks Cloud NGFW in Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-palo-alto-cloud-ngfw"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_forced_tunnel": {
+      "type": "result",
+      "title": "Forced tunneling to on-premises, as a transitional design",
+      "summary": "Let the default route advertised from on-premises carry outbound traffic to the existing firewalls. Move platform service access to private endpoints, and set an end date.",
+      "why": [
+        "Policy currently places inspection on-premises and this workload has no service that conflicts with it.",
+        "Reuses existing controls and audit trail while the Azure target is prepared."
+      ],
+      "tradeoffs": [
+        "Every outbound request pays the round trip to the data center.",
+        "Outbound connectivity, and so the workload's recovery time, depends on the WAN, the data center and its firewalls.",
+        "Platform services see the data center's public address, not an Azure address."
+      ],
+      "watch": [
+        "If the advertised default route is withdrawn, subnets can fall back to direct internet access: add a network security group outbound deny.",
+        "Advertising a default route breaks Windows activation unless you add the documented routes.",
+        "Size the circuit for Azure egress as well as hybrid traffic."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall for Azure-originated egress",
+          "when": "Latency or availability of the hairpin becomes a problem before the target firewall is ready."
+        }
+      ],
+      "links": [
+        {
+          "text": "ExpressRoute routing requirements",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-routing"
+        },
+        {
+          "text": "Virtual network traffic routing",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview"
+        },
+        {
+          "text": "Internet access options and forced tunneling in Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-internet-routing"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_forced_tunnel_exceptions": {
+      "type": "result",
+      "title": "Forced tunneling with documented bypass routes, or local breakout for this workload",
+      "summary": "Keep the on-premises default route only with the Microsoft-documented exceptions in place: private endpoints, service endpoints and service tag routes with next hop Internet for the services that need them. If latency is the issue, move this workload's egress to a firewall in Azure now.",
+      "why": [
+        "Several services fail to deploy or degrade when their control plane traffic is sent on-premises.",
+        "Latency-sensitive and streaming traffic suffers most from the hairpin and from inspecting proxies."
+      ],
+      "tradeoffs": [
+        "Each bypass route is traffic the on-premises firewall no longer sees.",
+        "The exception list needs an owner and regular review."
+      ],
+      "watch": [
+        "Application Gateway v2 needs a direct internet default route on its subnet unless it uses the private deployment option.",
+        "API Management in a virtual network needs service endpoints and a route for its service tag.",
+        "Do not TLS-inspect AKS API server traffic or Azure Virtual Desktop service traffic.",
+        "Pair every service tag route with a network security group rule limited to the same tag."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall in the hub with routing intent",
+          "when": "The exception list grows, which signals that inspection should move into Azure."
+        },
+        {
+          "name": "Private endpoints for all platform dependencies",
+          "when": "Most of the affected traffic is to Azure services."
+        }
+      ],
+      "links": [
+        {
+          "text": "Virtual network traffic routing",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview"
+        },
+        {
+          "text": "Application Gateway infrastructure configuration",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/configuration-infrastructure"
+        },
+        {
+          "text": "Customize cluster egress with outbound types in AKS",
+          "url": "https://learn.microsoft.com/en-us/azure/aks/egress-outboundtype"
+        },
+        {
+          "text": "Internet access options and forced tunneling in Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-internet-routing"
+        }
+      ],
+      "guide": "network-security"
+    }
+  },
+  "sources": [
+    {
+      "text": "Default outbound access in Azure",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/default-outbound-access"
+    },
+    {
+      "text": "Azure NAT Gateway SKUs",
+      "url": "https://learn.microsoft.com/en-us/azure/nat-gateway/nat-sku"
+    },
+    {
+      "text": "Azure Firewall features by SKU",
+      "url": "https://learn.microsoft.com/en-us/azure/firewall/features-by-sku"
+    },
+    {
+      "text": "Virtual network traffic routing",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview"
+    },
+    {
+      "text": "Internet access options and forced tunneling in Virtual WAN",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-internet-routing"
+    }
+  ]
+}

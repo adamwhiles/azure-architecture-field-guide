@@ -1,0 +1,754 @@
+{
+  "id": "load-balancer-selection",
+  "title": "Choose a load balancing and ingress service",
+  "category": "networking",
+  "summary": "From protocol, client location and region count to a specific Azure load balancing service, tier and combination.",
+  "intro": "Use this tree for one traffic flow at a time: one protocol and one client audience. It extends the Microsoft load balancing decision tree with private-only workloads and ingress that must pass a central firewall. Know where clients connect from and whether any ingress mandate applies before you start.",
+  "assumptions": [
+    "Basic Load Balancer, Application Gateway v1, Front Door (classic) and classic CDN SKUs are not options for new designs.",
+    "Backends are zone redundant within each region where the region supports it.",
+    "Web application firewall choices are refined in the edge protection tree."
+  ],
+  "start": "q_protocol",
+  "nodes": {
+    "q_protocol": {
+      "type": "question",
+      "text": "Is the traffic HTTP or HTTPS?",
+      "help": "WebSocket and gRPC count as HTTP. If one entry point carries both kinds, run the tree once for each protocol.",
+      "options": [
+        {
+          "label": "Yes, HTTP or HTTPS",
+          "next": "q_http_clients"
+        },
+        {
+          "label": "No, other TCP or UDP",
+          "next": "q_l4_clients"
+        }
+      ]
+    },
+    "q_http_clients": {
+      "type": "question",
+      "text": "Where do the clients connect from?",
+      "help": "Private means corporate networks over ExpressRoute or VPN, and Azure virtual networks. Azure Front Door, Traffic Manager and the global load balancer tier cannot serve private clients. If you have both audiences, run the tree for each.",
+      "options": [
+        {
+          "label": "The internet",
+          "next": "q_http_ingress_mandate"
+        },
+        {
+          "label": "Private networks only",
+          "next": "q_private_scope"
+        }
+      ]
+    },
+    "q_http_ingress_mandate": {
+      "type": "question",
+      "text": "Must internet traffic enter through a firewall or perimeter you operate before it reaches the application?",
+      "help": "For example a rule that all ingress passes a central network virtual appliance, Azure Firewall in a hub, or an on-premises perimeter.",
+      "options": [
+        {
+          "label": "Yes, mandated",
+          "next": "r_fw_agw_isolated"
+        },
+        {
+          "label": "No",
+          "next": "q_http_regions"
+        }
+      ]
+    },
+    "q_http_regions": {
+      "type": "question",
+      "text": "Is the application deployed in more than one region, or does it serve a global audience that benefits from edge caching and acceleration?",
+      "options": [
+        {
+          "label": "Yes, multi-region or global",
+          "next": "q_global_proxy_ok"
+        },
+        {
+          "label": "No, one region",
+          "next": "q_single_region_host"
+        }
+      ]
+    },
+    "q_global_proxy_ok": {
+      "type": "question",
+      "text": "Can traffic pass through a shared global reverse proxy that terminates TLS at the Microsoft edge?",
+      "help": "Answer No if a compliance rule forbids TLS termination outside your network boundary, or if the same host name must also carry non-HTTP protocols.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_origin_type"
+        },
+        {
+          "label": "No, it must stay on a regional path",
+          "next": "r_tm_agw"
+        }
+      ]
+    },
+    "q_origin_type": {
+      "type": "question",
+      "text": "What sits in each region behind the global entry point?",
+      "help": "PaaS services with built-in regional load balancing do not need a second layer 7 hop. Private backends that need path routing inside the virtual network do.",
+      "options": [
+        {
+          "label": "PaaS: App Service, Container Apps, APIM",
+          "next": "r_fd_premium_pl"
+        },
+        {
+          "label": "VMs, AKS or mixed private backends",
+          "next": "r_fd_agw"
+        },
+        {
+          "label": "Mostly static content",
+          "next": "r_fd_standard_cdn"
+        }
+      ]
+    },
+    "q_single_region_host": {
+      "type": "question",
+      "text": "What hosts the application in the region?",
+      "options": [
+        {
+          "label": "PaaS: App Service, Container Apps",
+          "next": "r_fd_premium_pl"
+        },
+        {
+          "label": "AKS",
+          "next": "r_agc"
+        },
+        {
+          "label": "VMs or mixed backends in a virtual network",
+          "next": "r_agw_waf_public"
+        }
+      ]
+    },
+    "q_private_scope": {
+      "type": "question",
+      "text": "Do private clients need one name that routes or fails over across more than one region?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_private_multi_region"
+        },
+        {
+          "label": "No, one region",
+          "next": "q_private_host"
+        }
+      ]
+    },
+    "q_private_host": {
+      "type": "question",
+      "text": "What hosts the private application?",
+      "options": [
+        {
+          "label": "AKS",
+          "next": "r_agc"
+        },
+        {
+          "label": "VMs, App Service, APIs or mixed",
+          "next": "r_agw_private"
+        }
+      ]
+    },
+    "q_l4_clients": {
+      "type": "question",
+      "text": "Where do the clients connect from?",
+      "options": [
+        {
+          "label": "The internet",
+          "next": "q_l4_global"
+        },
+        {
+          "label": "Private networks only",
+          "next": "q_l4_private_kind"
+        }
+      ]
+    },
+    "q_l4_global": {
+      "type": "question",
+      "text": "Do you need a single entry point across regions?",
+      "help": "DNS-based failover is bounded by probe settings and record time to live, and some clients ignore time to live.",
+      "options": [
+        {
+          "label": "Yes, one static IP with fast failover",
+          "next": "r_global_lb"
+        },
+        {
+          "label": "Yes, DNS-based failover is acceptable",
+          "next": "r_tm_l4"
+        },
+        {
+          "label": "No, one region",
+          "next": "r_public_lb"
+        }
+      ]
+    },
+    "q_l4_private_kind": {
+      "type": "question",
+      "text": "What is being load balanced?",
+      "options": [
+        {
+          "label": "Network virtual appliances, all ports",
+          "next": "r_ilb_ha_ports"
+        },
+        {
+          "label": "An application tier or listener",
+          "next": "r_ilb"
+        }
+      ]
+    },
+    "r_fw_agw_isolated": {
+      "type": "result",
+      "title": "Central firewall, then Application Gateway WAF_v2 on the Network Isolated tier",
+      "summary": "Publish through your firewall with destination NAT to a private Application Gateway frontend. Use the Network Isolated deployment tier so the gateway subnet can carry a default route to the firewall.",
+      "why": [
+        "Meets a mandate that all ingress crosses a firewall you operate.",
+        "The Network Isolated tier removes the public IP requirement and supports a default route to a virtual appliance, which the default tier does not.",
+        "Application Gateway still provides the web application firewall, TLS termination and layer 7 routing that a layer 4 firewall rule cannot."
+      ],
+      "tradeoffs": [
+        "The firewall source-NATs inbound flows, so the gateway and its WAF see the firewall address, not the client. IP-based WAF rules and geo-filtering stop working unless an upstream layer 7 hop adds a forwarded header.",
+        "No global routing or edge caching. Multi-region needs Traffic Manager or a perimeter load balancer in front of the firewalls.",
+        "The Network Isolated tier does not support a Private Link configuration on the gateway."
+      ],
+      "watch": [
+        "Deployment tier cannot be changed after creation.",
+        "On the default tier, a default route to a firewall or a BGP-learned default route breaks the gateway control plane.",
+        "Azure Firewall does not inspect inbound HTTP payloads in this role. The WAF is still required."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Front Door in front of the firewall",
+          "when": "The mandate accepts an edge WAF first. Front Door adds the client IP header and absorbs volumetric attacks."
+        },
+        {
+          "name": "Application Gateway in front of the firewall",
+          "when": "The mandate is inspection of traffic between gateway and backends, not of the first hop."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private Application Gateway deployment",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment"
+        },
+        {
+          "text": "Application Gateway deployment tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/deployment-tier"
+        },
+        {
+          "text": "Azure Firewall and Application Gateway for virtual networks",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_tm_agw": {
+      "type": "result",
+      "title": "Traffic Manager with Application Gateway WAF_v2 in each region",
+      "summary": "Use Traffic Manager for DNS-based routing between regional Application Gateways with public frontends. Traffic goes straight from the client to the chosen region.",
+      "why": [
+        "No shared reverse proxy in the data path, so TLS terminates only on gateways you run.",
+        "Works when the same name also serves non-HTTP protocols.",
+        "Each region has its own WAF policy and can fail independently."
+      ],
+      "tradeoffs": [
+        "Failover waits for probes to fail and for cached DNS answers to expire. It is slower and less predictable than Front Door.",
+        "No edge caching, no global WAF, and attacks reach your regions directly, so add DDoS Protection on the gateway public IPs.",
+        "Traffic Manager endpoints must be internet-facing."
+      ],
+      "watch": [
+        "Traffic Manager HTTPS probes do not validate certificates and by default accept only HTTP 200.",
+        "Keep WAF policies in both regions in sync through infrastructure as code.",
+        "State the probe interval, tolerated failures and record time to live, and test failover with real clients."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Front Door Premium",
+          "when": "A shared edge proxy becomes acceptable. Failover is faster and the edge absorbs attacks."
+        }
+      ],
+      "links": [
+        {
+          "text": "Multi-region load balancing with Traffic Manager and Application Gateway",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/high-availability/traffic-manager-application-gateway"
+        },
+        {
+          "text": "Traffic Manager endpoint monitoring",
+          "url": "https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-monitoring"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fd_premium_pl": {
+      "type": "result",
+      "title": "Azure Front Door Premium with Private Link origins",
+      "summary": "Use Front Door Premium as the only public entry point, with managed WAF rules, and connect to the PaaS origin over Private Link so the origin has no public endpoint.",
+      "why": [
+        "PaaS services such as App Service and Container Apps already load balance within a region, so a regional gateway adds nothing.",
+        "Private Link origins and managed WAF rule sets need the Premium tier.",
+        "Works for one region or many. Adding a region is adding an origin."
+      ],
+      "tradeoffs": [
+        "Premium has a higher base and request fee than Standard.",
+        "A platform-wide Front Door incident affects your entry point. Most workloads accept this instead of building a second path.",
+        "Configuration changes take minutes to propagate globally."
+      ],
+      "watch": [
+        "Private Link origins exist only for listed origin types and regions. App Service slots are not supported.",
+        "Approve the private endpoint connection on the origin, then disable public access.",
+        "For redundancy, use more than one Private Link origin region in the origin group.",
+        "The origin certificate must come from a public certificate authority and match the origin host name."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Front Door Standard",
+          "when": "Custom WAF rules are enough and the origin can stay public, locked down by service tag and the Front Door ID header."
+        },
+        {
+          "name": "Front Door Premium plus API Management",
+          "when": "The backends are APIs that need per-consumer policy, quotas and versioning."
+        }
+      ],
+      "links": [
+        {
+          "text": "Secure your origin with Private Link in Front Door Premium",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/private-link"
+        },
+        {
+          "text": "Secure traffic to Front Door origins",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/origin-security"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fd_agw": {
+      "type": "result",
+      "title": "Azure Front Door Premium with a regional gateway in each region",
+      "summary": "Front Door routes between regions and runs the edge WAF. Application Gateway v2, or Application Gateway for Containers for AKS, routes inside each region to private backends.",
+      "why": [
+        "VMs and private services need a layer 7 hop inside the virtual network for path routing, server affinity and connection draining.",
+        "Front Door gives per-request failover between regions without waiting for DNS.",
+        "Front Door Premium can reach Application Gateway and internal load balancers over Private Link."
+      ],
+      "tradeoffs": [
+        "Two layer 7 hops: two TLS terminations, two sets of health probes, and usually two WAF policies to tune.",
+        "Higher cost than either service alone."
+      ],
+      "watch": [
+        "Lock the regional gateway to your Front Door profile: Private Link origin, or the AzureFrontDoor.Backend service tag plus a check of the X-Azure-FDID header.",
+        "Keep the original host header end to end to avoid broken redirects and cookies.",
+        "Decide which layer owns WAF tuning. The regional WAF sees Front Door addresses as the source."
+      ],
+      "alternatives": [
+        {
+          "name": "Front Door with a public Standard Load Balancer",
+          "when": "Backends are VMs that need no layer 7 processing in the region."
+        },
+        {
+          "name": "Front Door Premium alone",
+          "when": "Backends move to PaaS or sit behind an internal load balancer that Front Door can reach by Private Link."
+        }
+      ],
+      "links": [
+        {
+          "text": "Load balancing options",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/load-balancing-overview"
+        },
+        {
+          "text": "What is Application Gateway for Containers?",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/for-containers/overview"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fd_standard_cdn": {
+      "type": "result",
+      "title": "Azure Front Door Standard as the content delivery network",
+      "summary": "Use Front Door Standard with caching enabled on static routes. It is the current Azure content delivery offering.",
+      "why": [
+        "Caching, compression and rule sets are included in Standard.",
+        "The classic Azure CDN SKUs are retired or on a retirement path."
+      ],
+      "tradeoffs": [
+        "Standard supports custom WAF rules only. Managed rule sets and bot protection need Premium.",
+        "A public storage origin stays reachable directly unless you restrict it."
+      ],
+      "watch": [
+        "Choose query string caching behavior deliberately and never cache authenticated responses.",
+        "Move to Premium if the storage origin must be private."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Front Door Premium",
+          "when": "You need managed WAF rules, bot protection or a Private Link origin."
+        }
+      ],
+      "links": [
+        {
+          "text": "Caching with Azure Front Door",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-caching"
+        },
+        {
+          "text": "Front Door and CDN comparison",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-cdn-comparison"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_agw_waf_public": {
+      "type": "result",
+      "title": "Application Gateway WAF_v2 with a public frontend",
+      "summary": "For a single-region web application on VMs or mixed backends, use Application Gateway v2 with the WAF_v2 SKU, zone redundant, with autoscaling and a non-zero minimum instance count.",
+      "why": [
+        "Regional layer 7 routing, TLS termination and WAF inside your virtual network.",
+        "Matches the Microsoft decision tree for single-region internet-facing web applications."
+      ],
+      "tradeoffs": [
+        "No edge caching or global failover. Attacks reach your region, so add DDoS Protection on the public IP.",
+        "You manage a dedicated subnet, its routes and its network security group."
+      ],
+      "watch": [
+        "Use a /24 subnet. Do not let a default route to a firewall reach the gateway subnet on the default deployment tier.",
+        "New instances take minutes to start. Set the minimum instance count for expected surges.",
+        "Version 1 gateways retired on April 28, 2026."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Front Door Premium in front",
+          "when": "You want edge WAF, caching, or a second region later."
+        },
+        {
+          "name": "Application Gateway for Containers",
+          "when": "The backends are all in AKS."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Application Gateway v2?",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/overview-v2"
+        },
+        {
+          "text": "Application Gateway infrastructure configuration",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/configuration-infrastructure"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_agc": {
+      "type": "result",
+      "title": "Application Gateway for Containers",
+      "summary": "For AKS, use Application Gateway for Containers: an Azure-managed layer 7 data plane outside the cluster, configured through Gateway API or Ingress, with public or private frontends and WAF support.",
+      "why": [
+        "Kubernetes-native configuration with fast convergence when pods change.",
+        "Ingress compute does not consume cluster nodes.",
+        "Microsoft positions it as the successor to the Application Gateway Ingress Controller."
+      ],
+      "tradeoffs": [
+        "Frontends are addressed by name, not a static IP address, and listen on ports 80 and 443 only.",
+        "Available in a limited set of regions.",
+        "Regional only. Add Front Door for multi-region internet traffic."
+      ],
+      "watch": [
+        "Private frontends are consumed through private endpoints, so plan DNS.",
+        "Managed NGINX ingress in the AKS application routing add-on is supported only through November 2026. Do not start new designs on it."
+      ],
+      "alternatives": [
+        {
+          "name": "Application Gateway v2 with the ingress controller",
+          "when": "One gateway must also front non-Kubernetes backends, or you need a static IP or TCP listeners."
+        },
+        {
+          "name": "Application routing add-on with Gateway API",
+          "when": "You prefer in-cluster ingress and will place a WAF in front."
+        },
+        {
+          "name": "Istio service mesh add-on",
+          "when": "You already need a service mesh and want its ingress gateway."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Application Gateway for Containers?",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/for-containers/overview"
+        },
+        {
+          "text": "Ingress in Azure Kubernetes Service",
+          "url": "https://learn.microsoft.com/en-us/azure/aks/concepts-network-ingress"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_private_multi_region": {
+      "type": "result",
+      "title": "Regional private gateways with a private DNS switch",
+      "summary": "There is no private global load balancer in Azure. Run an internal Application Gateway or internal load balancer per region and move a private DNS record between them with a tested runbook or pipeline.",
+      "why": [
+        "Front Door, Traffic Manager and the global load balancer tier serve internet clients only.",
+        "A DNS record switch is simple, auditable and independent of either region's gateway."
+      ],
+      "tradeoffs": [
+        "Azure Private DNS has no health checks. Failover is your detection time plus automation plus record time to live, usually minutes.",
+        "No automatic failback and no load distribution by latency."
+      ],
+      "watch": [
+        "Automate and rehearse the record change. Know which caches extend the time to live.",
+        "API Management in internal mode across regions also needs your own routing between regional gateways."
+      ],
+      "alternatives": [
+        {
+          "name": "One Application Gateway with backends in both regions",
+          "when": "You want probe-driven failover and accept that the gateway region is a single point of failure."
+        },
+        {
+          "name": "Existing on-premises global server load balancer",
+          "when": "Field experience: it already health-checks private endpoints and answers internal DNS, and it can reach both regions."
+        },
+        {
+          "name": "Multiple A records with client retry",
+          "when": "Clients retry across addresses and even distribution is acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "Traffic Manager frequently asked questions",
+          "url": "https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-faqs"
+        },
+        {
+          "text": "Load balancing options",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/load-balancing-overview"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_agw_private": {
+      "type": "result",
+      "title": "Application Gateway v2 with a private frontend",
+      "summary": "Use Application Gateway v2 (WAF_v2 if you want WAF for internal users) with a private frontend. Choose the Network Isolated deployment tier when the subnet has a default route to a firewall or you want no public IP address at all.",
+      "why": [
+        "Layer 7 routing, TLS termination and optional WAF for clients on corporate and Azure networks.",
+        "Reaches any backend routable from its subnet, including App Service private endpoints and VMs."
+      ],
+      "tradeoffs": [
+        "Regional. Cross-region needs a DNS switch.",
+        "The Network Isolated tier has no Private Link configuration on the gateway."
+      ],
+      "watch": [
+        "The gateway uses the virtual network's DNS servers. Private endpoint backends must resolve from there.",
+        "On the default tier, the gateway still needs a public IP address and a direct default route for management."
+      ],
+      "alternatives": [
+        {
+          "name": "API Management with private access",
+          "when": "The workload is APIs that need policy, quotas and a developer portal. Application Gateway can still sit in front."
+        },
+        {
+          "name": "Internal Standard Load Balancer",
+          "when": "No layer 7 features are needed."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private Application Gateway deployment",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment"
+        },
+        {
+          "text": "Application Gateway DNS resolution",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-dns-resolution"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_global_lb": {
+      "type": "result",
+      "title": "Standard Load Balancer global tier in front of regional public load balancers",
+      "summary": "Use the global tier of Standard Load Balancer for one static anycast IP address across regions for TCP or UDP workloads.",
+      "why": [
+        "Layer 4 pass-through with client IP preserved.",
+        "Failover does not depend on DNS caches because the address never changes."
+      ],
+      "tradeoffs": [
+        "Public frontends only. Backends must be regional public Standard Load Balancers.",
+        "No TLS termination, no WAF, no outbound rules.",
+        "Can be created only in specific home regions."
+      ],
+      "watch": [
+        "Add DDoS Protection for the public IP addresses.",
+        "Regional load balancer probe settings decide how fast a region is taken out."
+      ],
+      "alternatives": [
+        {
+          "name": "Traffic Manager",
+          "when": "Endpoints are outside Azure or DNS-based routing methods such as geographic are needed."
+        }
+      ],
+      "links": [
+        {
+          "text": "Global load balancer",
+          "url": "https://learn.microsoft.com/en-us/azure/load-balancer/cross-region-overview"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_tm_l4": {
+      "type": "result",
+      "title": "Traffic Manager in front of regional public endpoints",
+      "summary": "Use Traffic Manager to return the right regional endpoint by DNS. It works for any protocol and for endpoints outside Azure.",
+      "why": [
+        "Protocol independent because it is not in the data path.",
+        "Routing methods include priority, weighted, performance, geographic, multivalue and subnet."
+      ],
+      "tradeoffs": [
+        "Failover is bounded by probe settings plus record time to live.",
+        "No stickiness and no visibility of real traffic."
+      ],
+      "watch": [
+        "Endpoints must be internet-facing.",
+        "A lower time to live speeds failover and increases query charges."
+      ],
+      "alternatives": [
+        {
+          "name": "Standard Load Balancer global tier",
+          "when": "You need a single static IP and faster failover, and all backends are Azure public load balancers."
+        }
+      ],
+      "links": [
+        {
+          "text": "Traffic Manager routing methods",
+          "url": "https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-routing-methods"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_public_lb": {
+      "type": "result",
+      "title": "Public Standard Load Balancer",
+      "summary": "Use a zone-redundant public Standard Load Balancer for regional TCP or UDP workloads.",
+      "why": [
+        "Pass-through layer 4 with very low overhead and client IP preserved.",
+        "Zone-redundant frontend survives a zone failure."
+      ],
+      "tradeoffs": [
+        "No TLS termination, no layer 7 routing, no WAF.",
+        "Closed by default: a network security group must allow the traffic."
+      ],
+      "watch": [
+        "Basic Load Balancer retired on September 30, 2025.",
+        "Define outbound connectivity explicitly with NAT Gateway or outbound rules."
+      ],
+      "alternatives": [
+        {
+          "name": "Application Gateway TCP/TLS proxy",
+          "when": "You need TLS termination for a non-HTTP protocol or want one frontend shared with HTTP listeners."
+        },
+        {
+          "name": "Azure Firewall destination NAT",
+          "when": "All ingress must pass a central firewall."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Load Balancer SKUs",
+          "url": "https://learn.microsoft.com/en-us/azure/load-balancer/skus"
+        },
+        {
+          "text": "Application Gateway TCP/TLS proxy overview",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/tcp-tls-proxy-overview"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_ilb_ha_ports": {
+      "type": "result",
+      "title": "Internal Standard Load Balancer with HA ports",
+      "summary": "Put the appliances behind an internal Standard Load Balancer with a high availability ports rule, and point route tables at its frontend.",
+      "why": [
+        "One rule balances all ports and protocols, which appliances need.",
+        "Health probes remove a failed appliance without route changes."
+      ],
+      "tradeoffs": [
+        "Flow symmetry is your responsibility: both directions must reach the same appliance, usually through source NAT or consistent hashing."
+      ],
+      "watch": [
+        "HA ports are available on internal load balancers only.",
+        "Gateway Load Balancer is the alternative for transparent insertion in front of public endpoints. It cannot be a route next hop."
+      ],
+      "alternatives": [
+        {
+          "name": "Gateway Load Balancer",
+          "when": "Appliances must be inserted transparently in front of a public load balancer or public IP."
+        }
+      ],
+      "links": [
+        {
+          "text": "High availability ports overview",
+          "url": "https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-ha-ports-overview"
+        },
+        {
+          "text": "Gateway Load Balancer",
+          "url": "https://learn.microsoft.com/en-us/azure/load-balancer/gateway-overview"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_ilb": {
+      "type": "result",
+      "title": "Internal Standard Load Balancer",
+      "summary": "Use a zone-redundant internal Standard Load Balancer for private TCP or UDP load balancing between tiers.",
+      "why": [
+        "Layer 4 pass-through on a private frontend address.",
+        "Required in front of a Private Link service if you need to publish the tier to other networks or tenants."
+      ],
+      "tradeoffs": [
+        "Source IP affinity only. No TLS or layer 7 awareness.",
+        "Regional. Cross-region private failover needs a DNS switch."
+      ],
+      "watch": [
+        "Allow the AzureLoadBalancer service tag so probes from 168.63.129.16 succeed.",
+        "Backends behind an internal load balancer need an explicit outbound path."
+      ],
+      "alternatives": [
+        {
+          "name": "Application Gateway private frontend",
+          "when": "The protocol is HTTP and you need routing, TLS termination or WAF."
+        },
+        {
+          "name": "Private Link service",
+          "when": "Consumers are in other virtual networks or tenants, or address spaces overlap."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Load Balancer health probes",
+          "url": "https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-custom-probe-overview"
+        },
+        {
+          "text": "What is Azure Private Link service?",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-link-service-overview"
+        }
+      ],
+      "guide": "load-balancing"
+    }
+  },
+  "sources": [
+    {
+      "text": "Load balancing options",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/load-balancing-overview"
+    },
+    {
+      "text": "Application Gateway deployment tiers",
+      "url": "https://learn.microsoft.com/en-us/azure/application-gateway/deployment-tier"
+    },
+    {
+      "text": "Secure your origin with Private Link in Azure Front Door Premium",
+      "url": "https://learn.microsoft.com/en-us/azure/frontdoor/private-link"
+    },
+    {
+      "text": "Traffic Manager frequently asked questions",
+      "url": "https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-faqs"
+    },
+    {
+      "text": "Global load balancer",
+      "url": "https://learn.microsoft.com/en-us/azure/load-balancer/cross-region-overview"
+    }
+  ]
+}

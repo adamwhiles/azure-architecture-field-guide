@@ -1,0 +1,481 @@
+{
+  "id": "storage-tier-redundancy",
+  "title": "Choose a blob access tier and redundancy",
+  "category": "cost",
+  "summary": "Pick a Blob Storage access tier and redundancy option from access frequency, retention, retrieval latency, durability and regional recovery needs, with the cost traps for each.",
+  "intro": "Use this tree for block blob data on a storage account. It combines the two choices that drive most of the bill: access tier and redundancy. Know how often data is read after it is written, how long it is kept, how fast a read must be served, and what failure the data must survive.",
+  "assumptions": [
+    "The account is a standard general-purpose v2 account unless the first question sends you to premium.",
+    "The region has availability zones. Where it does not, read ZRS as LRS and GZRS as GRS.",
+    "Archive tier is only supported on LRS, GRS and RA-GRS accounts, and smart tier only on ZRS, GZRS and RA-GZRS accounts.",
+    "Minimum durations: cool 30 days, cold 90 days, archive 180 days."
+  ],
+  "start": "q_txn",
+  "nodes": {
+    "q_txn": {
+      "type": "question",
+      "text": "Is the workload transaction-heavy on small objects and in need of consistently low latency?",
+      "help": "Microsoft's guide: workloads above roughly 35 to 40 transactions per second per terabyte are candidates for premium block blob storage.",
+      "options": [
+        { "label": "Yes", "next": "r_premium" },
+        { "label": "No", "next": "q_access" }
+      ]
+    },
+    "q_access": {
+      "type": "question",
+      "text": "How is the data read after it is written?",
+      "help": "Use storage metrics or last access time tracking on existing data. For new workloads, be honest about what you do not know.",
+      "options": [
+        { "label": "Frequently, for as long as it exists", "next": "q_dr_hot" },
+        { "label": "Unknown, or varies by object", "next": "q_dr_smart" },
+        { "label": "Busy at first, then rarely", "next": "q_age_wait" },
+        { "label": "Rarely from the start", "next": "q_latency" }
+      ]
+    },
+    "q_latency": {
+      "type": "question",
+      "text": "When a read is needed, how long can it wait?",
+      "help": "Archive is offline. Standard rehydration can take up to 15 hours for objects under 10 GB. Your recovery time for archived data is the rehydration time.",
+      "options": [
+        { "label": "It must be immediate", "next": "q_retention" },
+        { "label": "Hours are acceptable", "next": "q_archive_keep" }
+      ]
+    },
+    "q_retention": {
+      "type": "question",
+      "text": "How long is each object kept before it is deleted or overwritten?",
+      "help": "Deleting, overwriting or moving a blob before the tier's minimum duration triggers a prorated early deletion charge.",
+      "options": [
+        { "label": "Less than 30 days", "next": "q_dr_hot" },
+        { "label": "30 days or more", "next": "q_dr_cool" }
+      ]
+    },
+    "q_archive_keep": {
+      "type": "question",
+      "text": "Will each object stay at least 180 days, with restores being rare?",
+      "options": [
+        { "label": "Yes", "next": "q_dr_archive" },
+        { "label": "No", "next": "q_dr_cool" }
+      ]
+    },
+    "q_age_wait": {
+      "type": "question",
+      "text": "Can the oldest data wait hours to be read?",
+      "help": "If yes, a lifecycle policy can end in archive, which needs an LRS or GRS account. If no, keep everything in online tiers.",
+      "options": [
+        { "label": "Yes, archive the tail", "next": "r_lifecycle_archive" },
+        { "label": "No, keep it online", "next": "r_lifecycle_online" }
+      ]
+    },
+    "q_dr_hot": {
+      "type": "question",
+      "text": "What must this frequently used data survive?",
+      "help": "Decide from the workload's recovery objectives. Data that can be regenerated or that the application replicates itself does not need storage-level geo-redundancy.",
+      "options": [
+        { "label": "Nothing: re-creatable or dev/test", "next": "r_hot_lrs" },
+        { "label": "A zone failure", "next": "r_hot_zrs" },
+        { "label": "A regional outage", "next": "r_hot_gzrs" }
+      ]
+    },
+    "q_dr_smart": {
+      "type": "question",
+      "text": "What must this data survive?",
+      "help": "Smart tier needs a zone-redundant account. On LRS or GRS accounts, use lifecycle rules based on last access time instead.",
+      "options": [
+        { "label": "A zone failure", "next": "r_smart_zrs" },
+        { "label": "A regional outage", "next": "r_smart_gzrs" },
+        { "label": "The account must be LRS or GRS", "next": "r_lifecycle_online" }
+      ]
+    },
+    "q_dr_cool": {
+      "type": "question",
+      "text": "What must this rarely read data survive?",
+      "options": [
+        { "label": "Nothing: another copy exists", "next": "r_cool_lrs" },
+        { "label": "A zone failure", "next": "r_cool_zrs" },
+        { "label": "A regional outage", "next": "r_cool_gzrs" }
+      ]
+    },
+    "q_dr_archive": {
+      "type": "question",
+      "text": "Is this the only copy, or must it survive a regional outage?",
+      "help": "Archive is not available on ZRS or GZRS accounts, so the choice is between LRS and GRS.",
+      "options": [
+        { "label": "Another copy exists elsewhere", "next": "r_archive_lrs" },
+        { "label": "Only copy, or regional survival needed", "next": "r_archive_grs" }
+      ]
+    },
+    "r_premium": {
+      "type": "result",
+      "title": "Premium block blob account, ZRS",
+      "summary": "Use a premium block blob storage account with zone-redundant storage. It has a higher capacity price and lower transaction prices on SSD-backed storage.",
+      "why": [
+        "Transaction-heavy workloads cost less overall when transaction prices are lower",
+        "Consistent low latency for small objects",
+        "ZRS keeps the data available through a zone failure"
+      ],
+      "tradeoffs": [
+        "No access tiers: data cannot move to hot, cool, cold or archive in this account",
+        "Only LRS and ZRS. No geo-redundancy and no account failover"
+      ],
+      "watch": [
+        "A standard account cannot be converted to premium. It is a new account and a data copy",
+        "For regional recovery, replicate with object replication or at the application",
+        "Model cost from measured transaction rates before committing",
+        "A Turbo tier for SSD-backed blobs inside a general-purpose account is in preview. Check its status"
+      ],
+      "alternatives": [
+        { "name": "Hot tier on a standard account", "when": "Transaction rate per terabyte is moderate or you need geo-redundancy." }
+      ],
+      "links": [
+        { "text": "Premium block blob storage accounts", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/storage-blob-block-blob-premium" }
+      ],
+      "guide": "storage"
+    },
+    "r_hot_lrs": {
+      "type": "result",
+      "title": "Hot tier, LRS",
+      "summary": "Use the hot tier with locally redundant storage for data that is used often and can be recreated: scratch data, build outputs, dev/test, caches.",
+      "why": [
+        "Lowest-cost redundancy option",
+        "Hot has the lowest access cost and no minimum duration",
+        "The data does not justify paying for zone or regional copies"
+      ],
+      "tradeoffs": [
+        "Data is lost if the datacenter is lost",
+        "The account is unavailable during a datacenter or zone outage"
+      ],
+      "watch": [
+        "LRS in production is often an inherited default, not a decision. Confirm the data really is re-creatable",
+        "Changing to ZRS later is a conversion you request or perform, not an instant switch",
+        "Soft-deleted data and old versions bill as capacity. Add a lifecycle rule to clean up"
+      ],
+      "alternatives": [
+        { "name": "Hot tier, ZRS", "when": "Re-creating the data would take longer than the workload's recovery time allows." }
+      ],
+      "links": [
+        { "text": "Azure Storage redundancy", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy" }
+      ],
+      "guide": "storage"
+    },
+    "r_hot_zrs": {
+      "type": "result",
+      "title": "Hot tier, ZRS",
+      "summary": "Use the hot tier with zone-redundant storage. This is the default for active production data when regional recovery is handled elsewhere or not required.",
+      "why": [
+        "Synchronous copies across zones keep data available through a zone failure with no action and no data loss",
+        "No replication lag to reason about",
+        "Hot tier suits frequent access with no minimum duration"
+      ],
+      "tradeoffs": [
+        "Costs more per GB than LRS",
+        "No protection against a regional outage"
+      ],
+      "watch": [
+        "ZRS does not protect against deletion or corruption. Enable soft delete and versioning, or backup",
+        "Archive tier is not available on a ZRS account",
+        "If access patterns turn out to be mixed, switch the default tier to smart tier"
+      ],
+      "alternatives": [
+        { "name": "Hot tier, GZRS", "when": "The account holds unique data that must survive loss of the region." },
+        { "name": "Smart tier, ZRS", "when": "A meaningful share of the data goes unread for 30 days or more." }
+      ],
+      "links": [
+        { "text": "Azure Storage redundancy", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy" },
+        { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" }
+      ],
+      "guide": "storage"
+    },
+    "r_hot_gzrs": {
+      "type": "result",
+      "title": "Hot tier, GZRS or RA-GZRS",
+      "summary": "Use the hot tier with geo-zone-redundant storage. Choose RA-GZRS if the application can read from the secondary region during an outage.",
+      "why": [
+        "Zone-redundant in the primary region plus an asynchronous copy in the paired region",
+        "Highest durability option",
+        "RA-GZRS gives a read endpoint in the secondary without failover"
+      ],
+      "tradeoffs": [
+        "Highest storage price, plus geo-replication data transfer charges that grow with write churn",
+        "Geo-replication is asynchronous, so a regional failover can lose recent writes"
+      ],
+      "watch": [
+        "The recovery point is typically under 15 minutes but not guaranteed. Check Last Sync Time, or pay for geo priority replication to get an SLA on lag",
+        "Failover is started by you. After an unplanned failover the account is LRS until you reconfigure it",
+        "Read access to the secondary only helps if the application is coded to use the secondary endpoint",
+        "Geo-redundant storage does not give you compute, identity or networking in the second region"
+      ],
+      "alternatives": [
+        { "name": "Hot tier, ZRS with object replication", "when": "You want to choose the second region or replicate only some containers." },
+        { "name": "Hot tier, ZRS", "when": "The application replicates its own data across regions." }
+      ],
+      "links": [
+        { "text": "Azure storage disaster recovery planning and failover", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-disaster-recovery-guidance" },
+        { "text": "Geo priority replication", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy-priority-replication" }
+      ],
+      "guide": "storage"
+    },
+    "r_smart_zrs": {
+      "type": "result",
+      "title": "Smart tier, ZRS",
+      "summary": "Set the account default access tier to smart tier on a zone-redundant account. Objects move from hot to cool after 30 days without access, to cold after a further 60 days, and back to hot when read.",
+      "why": [
+        "No need to predict access patterns or maintain lifecycle rules",
+        "No tier transition, early deletion or data retrieval charges within smart tier",
+        "ZRS keeps data available through a zone failure"
+      ],
+      "tradeoffs": [
+        "A monthly monitoring charge applies per object over 128 KiB",
+        "Smart tier never uses archive, so the deepest saving is cold-tier capacity rates"
+      ],
+      "watch": [
+        "Objects under 128 KiB stay in hot. Accounts dominated by small objects save little",
+        "Blobs with an explicitly set tier are not managed, and a blob moved to an explicit tier cannot return to smart tier",
+        "Lifecycle management and Storage Actions do not tier smart-tier objects",
+        "Converting the account to LRS or GRS is not supported while smart tier is in use"
+      ],
+      "alternatives": [
+        { "name": "Lifecycle management policy", "when": "The aging pattern is known, or you need archive." },
+        { "name": "Hot tier, ZRS", "when": "Nearly all data is read at least monthly." }
+      ],
+      "links": [
+        { "text": "Smart tier for Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-smart" }
+      ],
+      "guide": "storage"
+    },
+    "r_smart_gzrs": {
+      "type": "result",
+      "title": "Smart tier, GZRS or RA-GZRS",
+      "summary": "Set the default access tier to smart tier on a geo-zone-redundant account for data with unknown access patterns that must survive a regional outage.",
+      "why": [
+        "Automatic tiering between hot, cool and cold without rules",
+        "Zone redundancy in the primary and an asynchronous copy in the paired region",
+        "No early deletion or retrieval charges within smart tier"
+      ],
+      "tradeoffs": [
+        "Highest redundancy price plus geo-replication transfer and the per-object monitoring charge",
+        "Asynchronous geo-replication, so a failover can lose recent writes"
+      ],
+      "watch": [
+        "After a geo-failover, Microsoft says to convert the account back to a zone-redundant configuration within 60 days",
+        "The recovery point is typically under 15 minutes but not guaranteed",
+        "Objects under 128 KiB stay in hot"
+      ],
+      "alternatives": [
+        { "name": "Smart tier, ZRS", "when": "Regional recovery is handled by the application or not required." },
+        { "name": "Lifecycle policy on a GRS account", "when": "You need archive for the oldest data." }
+      ],
+      "links": [
+        { "text": "Smart tier for Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-smart" },
+        { "text": "Azure Storage redundancy", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy" }
+      ],
+      "guide": "storage"
+    },
+    "r_cool_lrs": {
+      "type": "result",
+      "title": "Cool or cold tier, LRS",
+      "summary": "Use cool for data kept 30 to 90 days and cold for data kept 90 days or more, on locally redundant storage, when another copy of the data exists elsewhere.",
+      "why": [
+        "Lowest total cost for rarely read data that still needs immediate access",
+        "A second copy elsewhere makes zone or geo copies unnecessary here",
+        "Both tiers are online with millisecond access"
+      ],
+      "tradeoffs": [
+        "Higher transaction and per-GB retrieval charges than hot",
+        "Lower availability SLA than hot, and no resilience to a datacenter loss"
+      ],
+      "watch": [
+        "Early deletion: cool 30 days, cold 90 days, prorated",
+        "A restore or analytics scan reads everything and pays retrieval on every GB",
+        "Confirm the other copy is independent: a different account, region or system"
+      ],
+      "alternatives": [
+        { "name": "Archive tier, LRS", "when": "Reads can wait hours and objects stay 180 days or more." },
+        { "name": "Cool or cold tier, ZRS", "when": "This copy must stay available through a zone failure." }
+      ],
+      "links": [
+        { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" },
+        { "text": "Plan and manage costs for Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-plan-manage-costs" }
+      ],
+      "guide": "storage"
+    },
+    "r_cool_zrs": {
+      "type": "result",
+      "title": "Cool or cold tier, ZRS",
+      "summary": "Use cool for data kept 30 to 90 days and cold for 90 days or more, on zone-redundant storage. Suits rarely read production data that must be immediately available.",
+      "why": [
+        "Lower capacity cost than hot with immediate access",
+        "Available through a zone failure with no data loss",
+        "No rehydration step in the recovery path"
+      ],
+      "tradeoffs": [
+        "Retrieval and transaction charges make unexpected reads expensive",
+        "Archive is not available on this account for further savings"
+      ],
+      "watch": [
+        "Early deletion: cool 30 days, cold 90 days",
+        "Short-lived backups in cool often cost more than in hot once early deletion is counted",
+        "Consider smart tier on this account if some of the data is read more than expected"
+      ],
+      "alternatives": [
+        { "name": "Smart tier, ZRS", "when": "You are not confident the data is rarely read." },
+        { "name": "Cool or cold tier, GZRS", "when": "The data must survive the region." }
+      ],
+      "links": [
+        { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" }
+      ],
+      "guide": "storage"
+    },
+    "r_cool_gzrs": {
+      "type": "result",
+      "title": "Cool or cold tier, GZRS or RA-GZRS",
+      "summary": "Use cool for data kept 30 to 90 days and cold for 90 days or more, on geo-zone-redundant storage. Suits backups and records that are rarely read, must be instantly readable and must survive a regional outage.",
+      "why": [
+        "Immediate access in the primary and a copy in the paired region",
+        "Lower capacity cost than hot at the same redundancy",
+        "No rehydration delay during a recovery"
+      ],
+      "tradeoffs": [
+        "Geo-redundancy raises the per-GB price of every tier and adds replication transfer charges",
+        "Asynchronous replication means recent writes can be lost on failover"
+      ],
+      "watch": [
+        "Early deletion: cool 30 days, cold 90 days",
+        "A full restore pays retrieval on every GB. Estimate it as part of the recovery plan",
+        "Failover is customer-started and leaves the account as LRS until reconfigured",
+        "Availability SLA is lower for cool and cold than for hot"
+      ],
+      "alternatives": [
+        { "name": "Archive tier, GRS", "when": "Reads can wait hours and data stays 180 days or more." },
+        { "name": "Azure Backup vaulted backup", "when": "The data is a backup and you want managed retention and isolation from the source account." }
+      ],
+      "links": [
+        { "text": "Azure Storage redundancy", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy" },
+        { "text": "Reliability in Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-storage-blob" }
+      ],
+      "guide": "storage"
+    },
+    "r_archive_lrs": {
+      "type": "result",
+      "title": "Archive tier, LRS",
+      "summary": "Use the archive tier on a locally redundant account for long-term data that has another copy elsewhere and can wait hours to be read.",
+      "why": [
+        "Lowest storage cost on Azure",
+        "The other copy covers datacenter and regional loss",
+        "Suits secondary backup copies and data kept for reference"
+      ],
+      "tradeoffs": [
+        "Offline: every read needs rehydration, which can take up to 15 hours at standard priority",
+        "Highest retrieval cost, and a 180-day minimum duration"
+      ],
+      "watch": [
+        "Recovery time for this data is the rehydration time. Do not archive anything with a recovery time in minutes",
+        "High priority rehydration is faster for small objects but costs more and has an hourly limit per account",
+        "Rehydrating by copying to an online tier avoids the early deletion charge on the archived blob",
+        "Archive many small files as one packed object to avoid per-object charges"
+      ],
+      "alternatives": [
+        { "name": "Cold tier", "when": "Any read must be immediate." },
+        { "name": "Archive tier, GRS", "when": "This is the only copy." }
+      ],
+      "links": [
+        { "text": "Blob rehydration from the archive tier", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/archive-rehydrate-overview" },
+        { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" }
+      ],
+      "guide": "storage"
+    },
+    "r_archive_grs": {
+      "type": "result",
+      "title": "Archive tier, GRS or RA-GRS",
+      "summary": "Use the archive tier on a geo-redundant account for long-term retention where this is the only copy or the data must survive a regional outage. Add immutability if the retention is regulatory.",
+      "why": [
+        "Lowest storage cost with a copy in the paired region",
+        "Archive is supported on GRS and RA-GRS but not on zone-redundant accounts",
+        "Time-based retention and legal hold can make the data non-erasable"
+      ],
+      "tradeoffs": [
+        "No zone redundancy in the primary region",
+        "Offline data with hours of rehydration and a 180-day minimum duration"
+      ],
+      "watch": [
+        "Geo-replication is asynchronous, with a typical lag under 15 minutes and no guarantee",
+        "Rehydration is still required after a failover",
+        "Lifecycle policies cannot rehydrate. Retrieval is a manual or scripted operation",
+        "Test a restore of realistic size and record how long it takes"
+      ],
+      "alternatives": [
+        { "name": "Cold tier, GZRS", "when": "You need zone redundancy or immediate reads and accept higher storage cost." },
+        { "name": "Archive tier, LRS", "when": "An independent copy exists elsewhere." }
+      ],
+      "links": [
+        { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" },
+        { "text": "Immutable storage for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/immutable-storage-overview" }
+      ],
+      "guide": "storage"
+    },
+    "r_lifecycle_archive": {
+      "type": "result",
+      "title": "Lifecycle policy from hot to cool to cold to archive, on GRS or LRS",
+      "summary": "Keep new data in hot and use a lifecycle management policy to move it to cool, cold and finally archive as it ages. The account must be LRS, GRS or RA-GRS because archive is not supported with zone redundancy.",
+      "why": [
+        "Matches cost to a known aging pattern, with archive for the long tail",
+        "Policies are free. Only the tier change operations are billed",
+        "Rules can also delete data at end of retention"
+      ],
+      "tradeoffs": [
+        "You give up zone redundancy to get archive",
+        "The oldest data takes hours to read"
+      ],
+      "watch": [
+        "Set each step later than the previous tier's minimum duration: 30 days in cool, 90 in cold, 180 in archive",
+        "Rules based on last modified time will tier data that is still being read. Use last access time tracking if reads matter",
+        "A new or changed policy can take up to 24 hours to take effect",
+        "Tier changes are billed per object, so pack small files first"
+      ],
+      "alternatives": [
+        { "name": "Lifecycle policy ending in cold, on ZRS or GZRS", "when": "Zone redundancy matters more than archive pricing." },
+        { "name": "Separate archive account", "when": "You want active data on ZRS and only the long tail on GRS." }
+      ],
+      "links": [
+        { "text": "Lifecycle management overview", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview" },
+        { "text": "Lifecycle management policy structure", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-policy-structure" }
+      ],
+      "guide": "storage"
+    },
+    "r_lifecycle_online": {
+      "type": "result",
+      "title": "Lifecycle policy from hot to cool to cold, redundancy by recovery need",
+      "summary": "Keep new data in hot and use lifecycle rules to move it to cool and then cold. Choose ZRS for zone resilience or GZRS for regional survival. On a zone-redundant account with unpredictable access, smart tier does the same without rules.",
+      "why": [
+        "All data stays online with immediate access",
+        "Works on any redundancy option, including LRS and GRS accounts where smart tier is not available",
+        "Rules can use last access time and can move blobs from cool back to hot when read"
+      ],
+      "tradeoffs": [
+        "You own the rules and must keep them aligned with real access patterns",
+        "Tier change operations, early deletion and retrieval charges all apply, unlike smart tier"
+      ],
+      "watch": [
+        "Enable last access time tracking before writing rules that depend on it",
+        "Moving a blob out of cool before 30 days or cold before 90 days triggers early deletion charges",
+        "Automatic move back to hot on access applies from cool only",
+        "Do not apply tiering rules to objects managed by smart tier"
+      ],
+      "alternatives": [
+        { "name": "Smart tier on ZRS or GZRS", "when": "The account is zone-redundant and you would rather not maintain rules." },
+        { "name": "Lifecycle policy ending in archive", "when": "The oldest data can wait hours and the account can be LRS or GRS." }
+      ],
+      "links": [
+        { "text": "Lifecycle management overview", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-overview" },
+        { "text": "Smart tier for Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-smart" }
+      ],
+      "guide": "storage"
+    }
+  },
+  "sources": [
+    { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" },
+    { "text": "Azure Storage redundancy", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-redundancy" },
+    { "text": "Plan and manage costs for Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-plan-manage-costs" },
+    { "text": "Estimate the cost of Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/blob-storage-estimate-costs" }
+  ]
+}

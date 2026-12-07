@@ -1,0 +1,377 @@
+{
+  "id": "landing-zone-placement",
+  "title": "Place a workload in the landing zone",
+  "category": "architecture",
+  "summary": "Decide which management group a workload belongs in and how many subscriptions it needs: corp, online, sandbox, shared platform or a dedicated archetype.",
+  "intro": "Use this tree before requesting subscriptions, or when reviewing whether a workload sits in the right place. It follows the Azure landing zone reference architecture and Microsoft's subscription vending product lines. Know the workload's connectivity needs, compliance scope, team ownership and expected scale before you start.",
+  "assumptions": [
+    "The organization runs a platform landing zone close to the Azure landing zone reference architecture, with Corp, Online and Sandboxes management groups and a subscription vending process.",
+    "Management group names and policy sets vary by organization. Confirm the real names and guardrails with the platform team.",
+    "Placement is the platform team's decision. This tree helps the workload team make the request and justify it."
+  ],
+  "start": "q_purpose",
+  "nodes": {
+    "q_purpose": {
+      "type": "question",
+      "text": "What is the subscription for?",
+      "help": "Sandboxes are for learning and proofs of concept. Anything with real data, real users or a path to production needs a workload landing zone.",
+      "options": [
+        { "label": "Experiment or proof of concept", "next": "r_sandbox" },
+        { "label": "A workload heading to production", "next": "q_compliance" }
+      ]
+    },
+    "q_compliance": {
+      "type": "question",
+      "text": "Does the workload need a different policy set from standard workloads because of regulation or sovereignty?",
+      "help": "Only answer yes when the control set truly differs, for example a cardholder data environment, or data that requires customer-managed keys and confidential computing.",
+      "options": [
+        { "label": "No, standard guardrails are enough", "next": "q_where" },
+        { "label": "Yes, a regulated scope needing isolation", "next": "r_regulated" },
+        { "label": "Yes, sovereignty or confidential computing", "next": "r_sovereign" }
+      ]
+    },
+    "q_where": {
+      "type": "question",
+      "text": "Where will the workload run?",
+      "options": [
+        { "label": "In Azure regions", "next": "q_platform" },
+        { "label": "On Azure Local clusters", "next": "r_local" }
+      ]
+    },
+    "q_platform": {
+      "type": "question",
+      "text": "Is there a shared technology platform the workload should run on, with your team owning only the application?",
+      "help": "Examples: a centrally run AKS cluster, App Service Environment, Azure Virtual Desktop or Azure VMware Solution offered as a service to workload teams.",
+      "options": [
+        { "label": "Yes, we deploy onto a shared platform", "next": "r_tech_platform" },
+        { "label": "No, we need our own Azure resources", "next": "q_portfolio" }
+      ]
+    },
+    "q_portfolio": {
+      "type": "question",
+      "text": "Is this a small application, one of several owned by the same team, built from only a few Azure resources?",
+      "help": "Microsoft's shared application portfolio product line is for related small applications with a common owner, not for unrelated teams.",
+      "options": [
+        { "label": "Yes, small and same owner as others", "next": "r_shared_portfolio" },
+        { "label": "No, a distinct workload", "next": "q_connect" }
+      ]
+    },
+    "q_connect": {
+      "type": "question",
+      "text": "Does the workload need private connectivity to on-premises or to other corp-connected systems through the hub?",
+      "help": "Name the specific dependency. Microsoft's guidance is to use the corp-connected model only when needed and to prefer online where possible.",
+      "options": [
+        { "label": "Yes, hybrid or hub connectivity", "next": "q_env_corp" },
+        { "label": "No, internet-facing or PaaS only", "next": "q_scale" }
+      ]
+    },
+    "q_env_corp": {
+      "type": "question",
+      "text": "Can each environment (dev, test, production) be isolated in its own subscription?",
+      "help": "Microsoft accepts a single subscription only when environments cannot be isolated, the same teams hold the functional roles and the same policies apply.",
+      "options": [
+        { "label": "Yes, isolate environments", "next": "r_corp_per_env" },
+        { "label": "No, all three sharing conditions hold", "next": "r_single_subscription" }
+      ]
+    },
+    "q_scale": {
+      "type": "question",
+      "text": "Will the workload use deployment stamps or approach subscription limits, as a large multitenant SaaS product might?",
+      "help": "Stamps are independent copies of the workload that each serve a set of tenants or a share of the load.",
+      "options": [
+        { "label": "Yes, stamps or very high scale", "next": "r_online_stamps" },
+        { "label": "No", "next": "q_env_online" }
+      ]
+    },
+    "q_env_online": {
+      "type": "question",
+      "text": "Can each environment (dev, test, production) be isolated in its own subscription?",
+      "help": "Microsoft accepts a single subscription only when environments cannot be isolated, the same teams hold the functional roles and the same policies apply.",
+      "options": [
+        { "label": "Yes, isolate environments", "next": "r_online_per_env" },
+        { "label": "No, all three sharing conditions hold", "next": "r_single_subscription" }
+      ]
+    },
+    "r_sandbox": {
+      "type": "result",
+      "title": "Sandbox subscription under the Sandboxes management group",
+      "summary": "Request a sandbox subscription. It is isolated from corp and online networks, lightly governed and usually limited by time or budget. It is not a route to production.",
+      "why": [
+        "The goal is exploration, so speed and freedom matter more than production guardrails.",
+        "Sandbox policy is less restrictive, and the requester normally holds Owner on the subscription.",
+        "A governed sandbox keeps experiments visible to the platform team and avoids unmanaged subscriptions."
+      ],
+      "tradeoffs": [
+        "No connectivity to corporate networks or on-premises systems, so integration cannot be tested realistically.",
+        "What works in a sandbox may be denied by policy in a real landing zone."
+      ],
+      "watch": [
+        "No production or sensitive data.",
+        "Do not share one sandbox between teams through resource groups. Request another sandbox.",
+        "When the experiment succeeds, request a workload landing zone and redeploy from infrastructure as code. Do not move the sandbox subscription into production use."
+      ],
+      "alternatives": [
+        { "name": "Development subscription in the workload landing zone", "when": "You need to test against real guardrails, private networking or shared services." }
+      ],
+      "links": [
+        { "text": "Landing zone sandbox environments", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/considerations/sandbox-environments" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_regulated": {
+      "type": "result",
+      "title": "Dedicated subscriptions in a regulated archetype management group",
+      "summary": "Place the regulated scope in its own subscriptions under a dedicated archetype management group below Landing zones, with the additional policy initiative for the standard assigned there. Keep out-of-scope components in a standard corp or online landing zone.",
+      "why": [
+        "The control set differs from standard workloads, which is the case Microsoft gives for adding an archetype management group.",
+        "Dedicated subscriptions give a clean boundary for access, policy, logging and audit evidence.",
+        "Isolating the regulated scope keeps the assessment boundary small."
+      ],
+      "tradeoffs": [
+        "Another management group and policy set for the platform team to maintain, and stricter guardrails that slow delivery.",
+        "Splitting a workload across regulated and standard subscriptions adds network and identity design work at the boundary."
+      ],
+      "watch": [
+        "Add an archetype only when it is truly needed and keep the hierarchy to three or four levels.",
+        "Agree which shared platform services are in scope for the assessment, such as the hub firewall, central logging and DNS.",
+        "Track the standard in the Defender for Cloud regulatory compliance dashboard and record every exemption with an expiry."
+      ],
+      "alternatives": [
+        { "name": "Standard corp or online landing zone with extra policy at subscription scope", "when": "Only a few additional controls are needed and a new archetype is not justified." },
+        { "name": "Sovereign Landing Zone", "when": "The requirement is data sovereignty or confidential computing, not an industry standard." }
+      ],
+      "links": [
+        { "text": "Tailor the Azure landing zone architecture", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/tailoring-alz" },
+        { "text": "Regulatory compliance in Defender for Cloud", "url": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/regulatory-compliance-dashboard" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_sovereign": {
+      "type": "result",
+      "title": "Sovereign Landing Zone: Confidential Corp or Confidential Online",
+      "summary": "Place the workload in the confidential management groups of the Sovereign Landing Zone, the variant of the Azure landing zone for sovereignty requirements. Choose Confidential Corp when it needs hub connectivity and Confidential Online when it does not.",
+      "why": [
+        "Sovereignty controls are applied as policy sets on dedicated management groups: allowed regions for data residency, customer-managed keys, and confidential computing for encryption in use.",
+        "It keeps sovereign workloads on the same platform model as the rest of the estate.",
+        "Non-sensitive workloads can stay under the standard or public management groups."
+      ],
+      "tradeoffs": [
+        "Confidential computing limits you to supporting services, virtual machine sizes and regions, and can affect cost and performance.",
+        "Customer-managed key requirements make key management part of the workload's availability design."
+      ],
+      "watch": [
+        "Check that every service in the design supports the required control level before committing.",
+        "Microsoft advises adopting the sovereign variant only when sovereignty requirements exist.",
+        "Confirm with the platform team whether the Sovereign Landing Zone is deployed. It is a platform decision, not a workload one."
+      ],
+      "alternatives": [
+        { "name": "Standard landing zone with allowed-region policy", "when": "The only requirement is data residency in specific regions." },
+        { "name": "Sovereign Private Cloud on Azure Local", "when": "Data or operations must stay on infrastructure you control." }
+      ],
+      "links": [
+        { "text": "Sovereign Landing Zone overview", "url": "https://learn.microsoft.com/en-us/azure/azure-sovereign-clouds/public/overview-sovereign-landing-zone" },
+        { "text": "Controls and principles in Sovereign Landing Zone", "url": "https://learn.microsoft.com/en-us/azure/azure-sovereign-clouds/public/overview-controls-principles" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_local": {
+      "type": "result",
+      "title": "Subscription under the Local management group",
+      "summary": "Workloads that run on Azure Local clusters belong under the Local management group in the current reference hierarchy, alongside the clusters themselves.",
+      "why": [
+        "The reference architecture now includes a Local management group for Azure Local clusters and their workloads.",
+        "Policy written for Azure region resources does not always fit Azure Local resources, so a separate archetype avoids false failures."
+      ],
+      "tradeoffs": [
+        "You take on hardware, site and connectivity dependencies that Azure regions hide.",
+        "Fewer platform services are available than in Azure regions."
+      ],
+      "watch": [
+        "Older landing zone deployments may not have a Local management group yet. Ask the platform team.",
+        "Components of the same workload that run in Azure regions still need a corp or online placement."
+      ],
+      "alternatives": [
+        { "name": "Corp landing zone in an Azure region", "when": "There is no residency, latency or disconnected-operation reason to run on Azure Local." }
+      ],
+      "links": [
+        { "text": "Management groups in Azure landing zones", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-management-groups" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_tech_platform": {
+      "type": "result",
+      "title": "Deploy onto the shared technology platform",
+      "summary": "Use the tech platform product line: the platform owners run the subscription and the underlying service, and your team gets a namespace, plan or host allocation with scoped access. You may need no subscription of your own, or only a small one for workload-owned data services.",
+      "why": [
+        "Your team owns only the application, so running a cluster or host environment would be wasted effort.",
+        "The platform team already handles upgrades, security configuration and connectivity for the platform.",
+        "Shared platforms spread fixed cost across many workloads."
+      ],
+      "tradeoffs": [
+        "Your isolation boundary is a namespace or plan, not a subscription, so you share quotas, upgrade schedules and failure modes with other tenants of the platform.",
+        "Less freedom over versions, add-ons, network design and scaling limits."
+      ],
+      "watch": [
+        "Ask for the platform's availability target, upgrade policy, resource quotas and noisy neighbor controls.",
+        "Decide where workload-owned resources such as databases and key vaults live and who pays for them.",
+        "Check that the platform exists in your recovery region if you need one."
+      ],
+      "alternatives": [
+        { "name": "Own subscriptions in corp or online", "when": "The workload needs isolation, a configuration the shared platform does not offer, or its own scaling and upgrade schedule." }
+      ],
+      "links": [
+        { "text": "Establish common subscription vending product lines", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/subscription-vending-product-lines" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_shared_portfolio": {
+      "type": "result",
+      "title": "Shared application portfolio subscription",
+      "summary": "Host the application with the team's other small applications in a shared portfolio subscription, in corp or online according to connectivity needs, with a resource group per application and separate subscriptions for production and non-production where possible.",
+      "why": [
+        "The application is small and shares an owner with the others, so a full set of subscriptions would be overhead.",
+        "Shared components such as a database server or storage account can serve several of the team's applications.",
+        "Fewer subscriptions means less address space and vending effort in corp."
+      ],
+      "tradeoffs": [
+        "Applications share subscription quotas, limits and blast radius, and cost separation relies on resource groups and tags.",
+        "Access delegated at resource group scope is weaker isolation than a subscription boundary."
+      ],
+      "watch": [
+        "Do not use this for unrelated workloads with different owners.",
+        "Plan how an application moves to its own subscriptions if it grows. Many resources cannot be moved without downtime or redeployment.",
+        "Keep production and non-production apart even when applications share."
+      ],
+      "alternatives": [
+        { "name": "Own subscriptions per environment", "when": "The application becomes business critical, handles sensitive data or gets its own team." },
+        { "name": "Shared technology platform", "when": "The applications could run on a central platform such as a shared AKS cluster." }
+      ],
+      "links": [
+        { "text": "Establish common subscription vending product lines", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/subscription-vending-product-lines" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_corp_per_env": {
+      "type": "result",
+      "title": "Corp landing zone, one subscription per environment",
+      "summary": "Request corp-connected subscriptions for each environment, all in the Corp management group. The platform team vends a spoke virtual network peered to the hub, and you consume shared firewall, DNS and hybrid connectivity.",
+      "why": [
+        "The workload has a named dependency on on-premises or corp-connected systems.",
+        "Separate subscriptions give each environment its own access, quota and cost boundary under the same guardrails.",
+        "Shared platform services already solve inspection, private DNS and hybrid routing."
+      ],
+      "tradeoffs": [
+        "Each environment consumes private address space and depends on platform team lead times for firewall, routing and DNS changes.",
+        "Corp policy typically denies public network access on PaaS services and public IP addresses, so every service needs private endpoints or network integration."
+      ],
+      "watch": [
+        "Size the address space for scale-out and private endpoints. Growing a peered spoke later is disruptive.",
+        "The platform team usually vends the virtual network but not the subnets. Subnet, network security group and route design is yours.",
+        "Do not create your own private link DNS zones. Let the platform's policy register records in the central zones.",
+        "Check that the hub, firewall rules and DNS exist in your recovery region."
+      ],
+      "alternatives": [
+        { "name": "Online landing zone", "when": "The dependency can be met through public endpoints secured with identity and PaaS network controls." },
+        { "name": "Production and non-production subscriptions only", "when": "Address space or vending capacity cannot support a subscription for every environment." }
+      ],
+      "links": [
+        { "text": "Manage application development environments in Azure landing zones", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/management-application-environments" },
+        { "text": "Private Link and DNS integration at scale", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_online_per_env": {
+      "type": "result",
+      "title": "Online landing zone, one subscription per environment",
+      "summary": "Request online subscriptions for each environment, all in the Online management group. The workload team owns its network design, edge protection, egress and DNS, with no peering to the hub in the typical design.",
+      "why": [
+        "The workload is internet-facing or built on PaaS with identity-based access, and has no corp network dependency.",
+        "Microsoft's guidance prefers the online, cloud-native model where the workload allows it.",
+        "No private address space is taken from the corporate plan, and network changes do not wait on the platform team."
+      ],
+      "tradeoffs": [
+        "You own what corp workloads inherit: web application firewall, DDoS posture, egress control and name resolution.",
+        "Later adding hybrid connectivity means moving to corp, with new policy and network design."
+      ],
+      "watch": [
+        "The policies common to all landing zones still apply, such as network security groups on subnets and no management ports open to the internet.",
+        "New virtual networks default to private subnets. Design explicit egress with a NAT gateway or firewall.",
+        "Put a web application firewall in front of public endpoints and prefer private endpoints for data services even without hub connectivity."
+      ],
+      "alternatives": [
+        { "name": "Corp landing zone", "when": "A real dependency on on-premises or corp-connected systems appears." },
+        { "name": "Shared application portfolio subscription", "when": "The application is small and the same team owns several like it." }
+      ],
+      "links": [
+        { "text": "Establish common subscription vending product lines", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/subscription-vending-product-lines" },
+        { "text": "Default outbound access in Azure", "url": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/default-outbound-access" }
+      ],
+      "guide": "governance-landing-zones"
+    },
+    "r_online_stamps": {
+      "type": "result",
+      "title": "Online landing zone with dedicated subscriptions per stamp or scale unit",
+      "summary": "Place the workload in Online and plan several production subscriptions from the start: shared global resources in one, and each deployment stamp or group of stamps in its own, with separate non-production subscriptions.",
+      "why": [
+        "Subscriptions are the unit of scale. Spreading stamps across subscriptions avoids subscription limits and regional quota contention.",
+        "A subscription per stamp gives a clean boundary for blast radius, tenant isolation and cost per stamp.",
+        "Vending automation makes adding a stamp a repeatable request."
+      ],
+      "tradeoffs": [
+        "More subscriptions to vend, monitor and secure, and deployment tooling must target many subscriptions.",
+        "Cross-stamp operations such as tenant moves and global routing need their own design."
+      ],
+      "watch": [
+        "Agree with the platform team how stamp subscriptions are vended on demand and how quota is requested for each.",
+        "Keep stamps identical through infrastructure as code and deploy changes to them progressively.",
+        "Decide which resources are global and where they live before the first stamp is built."
+      ],
+      "alternatives": [
+        { "name": "Online, one subscription per environment", "when": "Scale and tenant isolation needs fit comfortably in a single production subscription." },
+        { "name": "Corp landing zone", "when": "Stamps need private connectivity to corporate systems. Expect address space to become the constraint." }
+      ],
+      "links": [
+        { "text": "Subscription considerations and recommendations", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-subscriptions" },
+        { "text": "Deployment Stamps pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/deployment-stamp" }
+      ],
+      "guide": "architecture-styles"
+    },
+    "r_single_subscription": {
+      "type": "result",
+      "title": "Single subscription with environments in resource groups",
+      "summary": "Use one subscription in the matching archetype management group (Corp or Online) and separate environments by resource group. Microsoft accepts this only when environments cannot be isolated, the same teams hold the functional roles and the same policies apply.",
+      "why": [
+        "All three of Microsoft's conditions for sharing a subscription hold.",
+        "One subscription is quicker to vend and uses less address space in corp.",
+        "It suits small, low-risk workloads run by a single team."
+      ],
+      "tradeoffs": [
+        "Production shares quotas, subscription limits and blast radius with development and test.",
+        "Subscription-level roles reach production, and policies or tags applied at subscription scope can be changed by privileged users in that subscription."
+      ],
+      "watch": [
+        "Do not key security policy on tags. Protect policy assignments and exemptions with just-in-time access.",
+        "Assign roles at resource group scope, not subscription scope, and keep standing access to production resource groups minimal.",
+        "If environments need different policies, use a sandbox for development or ask for an archetype-aligned management group instead."
+      ],
+      "alternatives": [
+        { "name": "One subscription per environment", "when": "The workload is business critical, handles sensitive data, or any of the three conditions stops being true." },
+        { "name": "Production and non-production subscriptions", "when": "You can isolate production but not every environment." }
+      ],
+      "links": [
+        { "text": "Manage application development environments in Azure landing zones", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/management-application-environments" }
+      ],
+      "guide": "governance-landing-zones"
+    }
+  },
+  "sources": [
+    { "text": "What is an Azure landing zone?", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/" },
+    { "text": "Management groups in Azure landing zones", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-management-groups" },
+    { "text": "Establish common subscription vending product lines", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/subscription-vending-product-lines" },
+    { "text": "Manage application development environments in Azure landing zones", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/management-application-environments" },
+    { "text": "Subscription considerations and recommendations", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/design-area/resource-org-subscriptions" },
+    { "text": "Landing zone sandbox environments", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/considerations/sandbox-environments" },
+    { "text": "Tailor the Azure landing zone architecture", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/landing-zone/tailoring-alz" },
+    { "text": "Sovereign Landing Zone overview", "url": "https://learn.microsoft.com/en-us/azure/azure-sovereign-clouds/public/overview-sovereign-landing-zone" }
+  ]
+}

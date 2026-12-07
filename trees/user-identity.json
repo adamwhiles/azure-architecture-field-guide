@@ -1,0 +1,406 @@
+{
+  "id": "user-identity",
+  "title": "Choose an identity solution for application users",
+  "category": "security",
+  "summary": "Decide where the users of an application sign in: workforce tenant, B2B guests, an External ID external tenant, a multitenant app, or a legacy protocol bridge.",
+  "intro": "Use this tree when an application's sign-in design is open or looks wrong. You need to know who the users are, which protocols the application supports today and whether users register themselves. Legacy protocol needs are treated as constraints to contain, not targets.",
+  "assumptions": [
+    "The organization has a Microsoft Entra workforce tenant.",
+    "New customer-facing applications cannot use Azure AD B2C, which is closed to new customers.",
+    "Licensing for Conditional Access, application proxy and Global Secure Access is checked separately."
+  ],
+  "start": "q_who",
+  "nodes": {
+    "q_who": {
+      "type": "question",
+      "text": "Who are the users of this application?",
+      "help": "If there are several groups, run the tree for each. One application can accept more than one kind of user.",
+      "options": [
+        { "label": "Employees and contractors", "next": "q_protocol" },
+        { "label": "Partner or supplier users", "next": "q_partner" },
+        { "label": "Consumers or individual customers", "next": "q_existing_b2c" },
+        { "label": "Customer organizations (SaaS)", "next": "q_saas" }
+      ]
+    },
+    "q_protocol": {
+      "type": "question",
+      "text": "How does the application authenticate users today?",
+      "help": "Check what the application supports, not what was assumed. Many packaged apps that used Windows authentication also support SAML or OpenID Connect.",
+      "options": [
+        { "label": "OpenID Connect, OAuth 2.0 or SAML", "next": "r_workforce" },
+        { "label": "Kerberos, NTLM, LDAP or headers", "next": "q_legacy_kind" }
+      ]
+    },
+    "q_legacy_kind": {
+      "type": "question",
+      "text": "What does the legacy dependency look like?",
+      "help": "Pick the narrowest description that is true. File share and profile access rarely justify domain controllers in Azure.",
+      "options": [
+        { "label": "Remote access to an existing private app", "next": "q_web_only" },
+        { "label": "Servers in Azure need a domain or LDAP", "next": "q_ad_control" },
+        { "label": "Only SMB file shares or profile storage", "next": "r_entra_kerberos" }
+      ]
+    },
+    "q_web_only": {
+      "type": "question",
+      "text": "Is access needed only to web apps over HTTP or HTTPS, or to other protocols too?",
+      "help": "Remote desktop, SSH, SMB, databases and thick clients count as other protocols.",
+      "options": [
+        { "label": "Web apps only", "next": "r_app_proxy" },
+        { "label": "Other protocols or VPN replacement", "next": "r_private_access" }
+      ]
+    },
+    "q_ad_control": {
+      "type": "question",
+      "text": "Does the app need schema extensions, Domain Admin rights or account-based Kerberos delegation?",
+      "help": "These are not available in a managed domain. Vendor installation guides usually state them.",
+      "options": [
+        { "label": "Yes, at least one", "next": "r_adds_vms" },
+        { "label": "No", "next": "q_existing_forest" }
+      ]
+    },
+    "q_existing_forest": {
+      "type": "question",
+      "text": "Must the servers join the existing on-premises forest and use its accounts, groups and policies directly?",
+      "help": "A managed domain is a separate domain populated by one-way synchronization from Entra ID. Service accounts and group policy from the on-premises forest do not carry over.",
+      "options": [
+        { "label": "Yes, the existing forest", "next": "r_adds_vms" },
+        { "label": "No, a separate domain is fine", "next": "r_domain_services" }
+      ]
+    },
+    "q_partner": {
+      "type": "question",
+      "text": "How should these external users be represented?",
+      "help": "Guests live in your workforce directory and fall under your policies. Customers of an application should not.",
+      "options": [
+        { "label": "Guests using our internal apps and data", "next": "r_b2b" },
+        { "label": "Same company, separate Entra tenants", "next": "r_mto" },
+        { "label": "Users of a published app only", "next": "r_external_tenant" }
+      ]
+    },
+    "q_existing_b2c": {
+      "type": "question",
+      "text": "Is this an existing application already running on Azure AD B2C?",
+      "help": "Azure AD B2C is no longer available to new customers. Existing tenants remain supported.",
+      "options": [
+        { "label": "Yes, already on B2C", "next": "r_b2c_existing" },
+        { "label": "No, new or on another provider", "next": "r_external_tenant" }
+      ]
+    },
+    "q_saas": {
+      "type": "question",
+      "text": "Do the customer organizations have their own Microsoft Entra tenants and want to control access themselves?",
+      "help": "With a multitenant app, each customer's administrators consent to the app and apply their own Conditional Access. Otherwise you hold and manage the accounts.",
+      "options": [
+        { "label": "Yes, they bring their own Entra ID", "next": "r_multitenant_app" },
+        { "label": "No, or a mix of identity providers", "next": "r_external_tenant" }
+      ]
+    },
+    "r_workforce": {
+      "type": "result",
+      "title": "Workforce tenant, single-tenant app registration",
+      "summary": "Register the application in the workforce Microsoft Entra tenant as single tenant, sign users in with OpenID Connect (or SAML for packaged apps), and control access with assignment and Conditional Access.",
+      "why": [
+        "Users already have accounts, MFA methods and devices managed in the workforce tenant.",
+        "Conditional Access, continuous access evaluation and sign-in logging apply without extra components.",
+        "The application supports modern protocols, so nothing legacy needs to be carried."
+      ],
+      "tradeoffs": [
+        "Conditional Access and group-based assignment need Entra ID P1 for the users in scope.",
+        "The application depends on the workforce tenant's policies, which the application team does not control."
+      ],
+      "watch": [
+        "Require assignment so that only intended users and groups can sign in.",
+        "Use app roles for authorization. If you emit groups, limit them to groups assigned to the application to avoid the groups overage limit.",
+        "Use authorization code flow with PKCE. Do not use implicit grant or resource owner password credentials.",
+        "Partners can be added later as B2B guests without changing the app."
+      ],
+      "alternatives": [
+        { "name": "B2B collaboration", "when": "Some users belong to other organizations." },
+        { "name": "Application proxy", "when": "The app is on-premises and cannot be changed to use modern protocols." }
+      ],
+      "links": [
+        { "text": "Authentication flows and application scenarios", "url": "https://learn.microsoft.com/en-us/entra/identity-platform/authentication-flows-app-scenarios" }
+      ],
+      "guide": "identity"
+    },
+    "r_b2b": {
+      "type": "result",
+      "title": "B2B collaboration guests in the workforce tenant",
+      "summary": "Invite partner users as guests. They authenticate with their home organization and your tenant authorizes them, with cross-tenant access settings and entitlement management governing who gets in and for how long.",
+      "why": [
+        "Partners need the same internal apps, sites or Azure resources that employees use.",
+        "Your Conditional Access applies, and you can trust MFA and device claims from the partner tenant.",
+        "No separate credential for the partner user to manage."
+      ],
+      "tradeoffs": [
+        "Guests are objects in your directory and need lifecycle management.",
+        "Guests are not covered by the Entra backup authentication system, and continuous access evaluation does not support guest accounts."
+      ],
+      "watch": [
+        "Use entitlement management access packages with expiry and access reviews so that guests do not accumulate.",
+        "Configure cross-tenant access settings per partner organization instead of relying on defaults.",
+        "Mandatory MFA for Azure management applies to guests too.",
+        "External users are billed on monthly active users."
+      ],
+      "alternatives": [
+        { "name": "B2B direct connect", "when": "The only need is Teams shared channels and no guest object is wanted." },
+        { "name": "External ID external tenant", "when": "The users are customers of an application and should stay out of the workforce directory." }
+      ],
+      "links": [
+        { "text": "Introduction to Microsoft Entra External ID", "url": "https://learn.microsoft.com/en-us/entra/external-id/external-identities-overview" }
+      ],
+      "guide": "identity"
+    },
+    "r_mto": {
+      "type": "result",
+      "title": "Multitenant organization with cross-tenant synchronization",
+      "summary": "Keep the tenants, link them as a multitenant organization and use cross-tenant synchronization to provision users from their home tenant into the tenant that hosts the application.",
+      "why": [
+        "The users are your own people, spread across tenants after a merger or by design.",
+        "Synchronization automates creation and removal instead of manual guest invitations.",
+        "Users keep one account and sign in at home."
+      ],
+      "tradeoffs": [
+        "Synchronized users are B2B users in the target tenant, with the same limits as guests.",
+        "Each synchronized user needs Entra ID P1 in the source tenant, and the target uses External ID billing."
+      ],
+      "watch": [
+        "Synchronization is one-way per configuration. Plan the direction for each pair of tenants.",
+        "Set cross-tenant access settings to trust MFA and compliant devices between the tenants, or users will be prompted twice.",
+        "Tenant consolidation may be the better long-term answer. Treat this as a bridge unless separate tenants are a requirement."
+      ],
+      "alternatives": [
+        { "name": "B2B collaboration", "when": "Only a handful of users cross tenants." },
+        { "name": "Multitenant app registration", "when": "The application should accept sign-ins from each tenant directly without creating user objects." }
+      ],
+      "links": [
+        { "text": "Introduction to Microsoft Entra External ID", "url": "https://learn.microsoft.com/en-us/entra/external-id/external-identities-overview" }
+      ],
+      "guide": "identity"
+    },
+    "r_external_tenant": {
+      "type": "result",
+      "title": "Microsoft Entra External ID in an external tenant",
+      "summary": "Create an external tenant dedicated to the application's customers, with self-service sign-up user flows, branding, social or federated identity providers and customer MFA.",
+      "why": [
+        "Customer accounts stay out of the workforce directory.",
+        "Self-service sign-up, branded sign-in and social or federated providers are built in.",
+        "It is the Microsoft customer identity platform for new applications, using the same libraries as workforce apps."
+      ],
+      "tradeoffs": [
+        "Not feature-equivalent to Azure AD B2C custom policies or to a workforce tenant. ID Protection and ID Governance are not supported in external tenants.",
+        "A second tenant to administer, monitor and secure."
+      ],
+      "watch": [
+        "Check the default directory object limit and request rate limit for external tenants against expected user numbers before launch.",
+        "Core features are free up to a monthly active user threshold. Add-ons such as SMS are charged from first use.",
+        "Native authentication and bring-your-own user experience are in preview.",
+        "Available in public clouds only.",
+        "Customer sign-ins are not covered by the Entra backup authentication system."
+      ],
+      "alternatives": [
+        { "name": "Multitenant app registration", "when": "All customers are organizations with their own Entra tenant and want to control access themselves." },
+        { "name": "Third-party customer identity platform", "when": "A required capability is missing, such as complex custom journeys or risk-based protection for consumers." }
+      ],
+      "links": [
+        { "text": "Supported features in external tenants", "url": "https://learn.microsoft.com/en-us/entra/external-id/customers/concept-supported-features-customers" },
+        { "text": "External ID service limits", "url": "https://learn.microsoft.com/en-us/entra/external-id/customers/reference-service-limits" }
+      ],
+      "guide": "identity"
+    },
+    "r_b2c_existing": {
+      "type": "result",
+      "title": "Stay on Azure AD B2C and plan migration",
+      "summary": "Keep the existing Azure AD B2C tenant running, avoid new investment in custom policies, and plan a migration to an External ID external tenant on your own schedule.",
+      "why": [
+        "Existing B2C customers remain supported until at least May 2030.",
+        "A working sign-in system should not be migrated in a hurry."
+      ],
+      "tradeoffs": [
+        "B2C is a legacy product. New capability goes to External ID.",
+        "Migration needs a user and credential move and a rework of custom policies into user flows and extensions."
+      ],
+      "watch": [
+        "B2C has not been available to new customers since May 1, 2025, so a new environment for a different product cannot be created on it.",
+        "The B2C P2 tier, including ID Protection, was discontinued on March 15, 2026.",
+        "Map each custom policy to an External ID feature and list the gaps before committing to a date."
+      ],
+      "alternatives": [
+        { "name": "External ID external tenant", "when": "The application is being rebuilt anyway, or needs a feature only External ID is getting." }
+      ],
+      "links": [
+        { "text": "Azure AD B2C frequently asked questions", "url": "https://learn.microsoft.com/en-us/azure/active-directory-b2c/faq" }
+      ],
+      "guide": "identity"
+    },
+    "r_multitenant_app": {
+      "type": "result",
+      "title": "Multitenant app registration",
+      "summary": "Register the application as multitenant in your tenant. Each customer organization consents, gets a service principal in its own tenant and signs in with its own accounts and policies.",
+      "why": [
+        "Customers keep control: their administrators consent, assign users and apply their own Conditional Access.",
+        "You store no customer credentials and run no customer directory.",
+        "Offboarding at the customer removes access without action from you."
+      ],
+      "tradeoffs": [
+        "Only works for customers with Microsoft Entra ID.",
+        "You must build tenant onboarding, tenant-to-customer mapping and issuer validation yourself."
+      ],
+      "watch": [
+        "Validate the tenant ID and issuer on every token and map tenants to customers in your own data.",
+        "Use app roles, not group IDs. Group identifiers differ in every tenant.",
+        "Application permissions always need consent from the customer's administrator.",
+        "Multitenant apps do not span national clouds."
+      ],
+      "alternatives": [
+        { "name": "External ID external tenant", "when": "Some customers have no Entra tenant or you need to own the sign-up experience." }
+      ],
+      "links": [
+        { "text": "Tenancy in Microsoft Entra ID", "url": "https://learn.microsoft.com/en-us/entra/identity-platform/single-and-multi-tenant-apps" }
+      ],
+      "guide": "identity"
+    },
+    "r_domain_services": {
+      "type": "result",
+      "title": "Microsoft Entra Domain Services",
+      "summary": "Deploy a managed domain for the legacy servers. Microsoft runs the domain controllers and users arrive by one-way synchronization from Entra ID.",
+      "why": [
+        "The application needs domain join, LDAP, Kerberos or NTLM but nothing that requires full control of the directory.",
+        "No domain controllers to patch, back up or secure.",
+        "Users sign in with their existing Entra credentials."
+      ],
+      "tradeoffs": [
+        "No Domain Admin or Enterprise Admin rights, no schema extensions and only resource-based Kerberos constrained delegation.",
+        "One managed domain per Entra tenant, billed per hour per replica set whether used or not."
+      ],
+      "watch": [
+        "Cloud-only users must change their password before they can sign in to the managed domain.",
+        "Federated tenants without password hash synchronization cannot use it.",
+        "Trusts and additional replica sets need the Enterprise SKU or higher. Replica sets need fully meshed virtual network peering.",
+        "Microsoft positions it as transitional. Keep a plan to modernize the application."
+      ],
+      "alternatives": [
+        { "name": "AD DS on Azure virtual machines", "when": "The application needs the existing forest or directory features a managed domain lacks." },
+        { "name": "Microsoft Entra Kerberos", "when": "The only need is Azure Files or Azure Virtual Desktop profile access." }
+      ],
+      "links": [
+        { "text": "Compare self-managed AD DS, Microsoft Entra ID and Domain Services", "url": "https://learn.microsoft.com/en-us/entra/identity/domain-services/compare-identity-solutions" }
+      ],
+      "guide": "identity"
+    },
+    "r_adds_vms": {
+      "type": "result",
+      "title": "AD DS domain controllers on Azure virtual machines",
+      "summary": "Extend the existing forest (or build one) with domain controllers on Azure VMs across availability zones, in an isolated identity subscription.",
+      "why": [
+        "The application needs full Active Directory: the existing forest, schema extensions, Domain Admin rights or account-based delegation.",
+        "Existing service accounts, groups and group policy keep working."
+      ],
+      "tradeoffs": [
+        "You operate tier 0 infrastructure in the cloud: patching, backup, monitoring and hardened administration.",
+        "The legacy dependency is preserved instead of removed."
+      ],
+      "watch": [
+        "Place at least two domain controllers in different availability zones, and in each region the workload fails over to.",
+        "Isolate them in an identity subscription and network, with no inbound path from workloads beyond the required directory ports.",
+        "Define Active Directory sites and subnets for the Azure address space.",
+        "Include domain controllers in the DR plan and test it."
+      ],
+      "alternatives": [
+        { "name": "Microsoft Entra Domain Services", "when": "The requirements turn out to be standard domain join and LDAP with no forest dependency." },
+        { "name": "Microsoft Entra Private Access", "when": "The application can stay on-premises and users only need secure remote access to it." }
+      ],
+      "links": [
+        { "text": "Compare self-managed AD DS, Microsoft Entra ID and Domain Services", "url": "https://learn.microsoft.com/en-us/entra/identity/domain-services/compare-identity-solutions" }
+      ],
+      "guide": "identity"
+    },
+    "r_entra_kerberos": {
+      "type": "result",
+      "title": "Microsoft Entra Kerberos",
+      "summary": "Use Microsoft Entra ID as the Kerberos key distribution center for the specific service, such as Azure Files identity-based access or FSLogix profiles, without deploying domain controllers in Azure.",
+      "why": [
+        "The only legacy need is Kerberos tickets for a supported Azure service.",
+        "No domain controllers or managed domain to run in Azure for this purpose."
+      ],
+      "tradeoffs": [
+        "Works only for the documented scenarios, not for arbitrary Kerberos applications.",
+        "Guest users and users from other tenants cannot authenticate this way."
+      ],
+      "watch": [
+        "Support for cloud-only identities is in preview. Hybrid identities are the established path.",
+        "Azure Files with Entra Kerberos does not support MFA. Follow the documented Conditional Access exclusion for the storage application.",
+        "Some hybrid scenarios still need line of sight to a domain controller.",
+        "Check the limits on group memberships carried in tickets for users in many groups."
+      ],
+      "alternatives": [
+        { "name": "Microsoft Entra Domain Services", "when": "Other servers in Azure also need domain join or LDAP." }
+      ],
+      "links": [
+        { "text": "Microsoft Entra Kerberos overview", "url": "https://learn.microsoft.com/en-us/entra/identity/authentication/kerberos" }
+      ],
+      "guide": "identity"
+    },
+    "r_app_proxy": {
+      "type": "result",
+      "title": "Microsoft Entra application proxy",
+      "summary": "Publish the on-premises web application through application proxy with Entra pre-authentication and single sign-on, using outbound-only private network connectors.",
+      "why": [
+        "Users get Conditional Access and MFA in front of an application that cannot do modern authentication itself.",
+        "Single sign-on works with Kerberos constrained delegation, headers, SAML or password vaulting.",
+        "No inbound firewall openings."
+      ],
+      "tradeoffs": [
+        "Web applications only.",
+        "The application still depends on Active Directory behind the proxy."
+      ],
+      "watch": [
+        "Needs Entra ID P1 or P2.",
+        "NTLM cannot be used as the single sign-on method.",
+        "Deploy at least two connectors per connector group, close to the application.",
+        "Header-based single sign-on has specific requirements. Check the current documentation for your application."
+      ],
+      "alternatives": [
+        { "name": "Microsoft Entra Private Access", "when": "Non-web protocols are needed or the goal is to replace the VPN." },
+        { "name": "Workforce tenant with native SAML or OpenID Connect", "when": "The application can be reconfigured to use a modern protocol directly." }
+      ],
+      "links": [
+        { "text": "Microsoft Entra application proxy overview", "url": "https://learn.microsoft.com/en-us/entra/identity/app-proxy/overview-what-is-app-proxy" }
+      ],
+      "guide": "identity"
+    },
+    "r_private_access": {
+      "type": "result",
+      "title": "Microsoft Entra Private Access",
+      "summary": "Use Global Secure Access with Private Access to give users identity-based, per-application access to private resources on any port and protocol, with Conditional Access on every connection.",
+      "why": [
+        "Covers non-web protocols that application proxy cannot publish.",
+        "Replaces broad network-level VPN access with per-application segments.",
+        "Kerberos single sign-on to on-premises resources works when domain controllers are published."
+      ],
+      "tradeoffs": [
+        "Needs a Private Access or Entra Suite license on top of Entra ID P1 or P2, and a client on user devices.",
+        "The applications still authenticate against Active Directory. This secures the path, not the protocol."
+      ],
+      "watch": [
+        "Publish domain controllers explicitly for Kerberos, and do not use wildcard names for them.",
+        "Start with Quick Access for parity with the VPN, then move to per-application segments.",
+        "Place private network connectors close to the applications, with at least two per group."
+      ],
+      "alternatives": [
+        { "name": "Microsoft Entra application proxy", "when": "Only a few web applications need publishing and P1 is already licensed." },
+        { "name": "VPN or ExpressRoute", "when": "The need is site-to-site network connectivity, not user access." }
+      ],
+      "links": [
+        { "text": "What is Global Secure Access?", "url": "https://learn.microsoft.com/en-us/entra/global-secure-access/overview-what-is-global-secure-access" }
+      ],
+      "guide": "identity"
+    }
+  },
+  "sources": [
+    { "text": "Introduction to Microsoft Entra External ID", "url": "https://learn.microsoft.com/en-us/entra/external-id/external-identities-overview" },
+    { "text": "Compare self-managed AD DS, Microsoft Entra ID and Domain Services", "url": "https://learn.microsoft.com/en-us/entra/identity/domain-services/compare-identity-solutions" },
+    { "text": "What is Global Secure Access?", "url": "https://learn.microsoft.com/en-us/entra/global-secure-access/overview-what-is-global-secure-access" }
+  ]
+}

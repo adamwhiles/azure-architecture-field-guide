@@ -1,0 +1,468 @@
+{
+  "id": "cost-commitment",
+  "title": "Choose a pricing and commitment model",
+  "category": "cost",
+  "summary": "Decide between pay-as-you-go, reservations, savings plans, Spot, Azure Hybrid Benefit, dev/test pricing and the combinations that usually win.",
+  "intro": "Use this tree for one workload or one layer of an estate at a time, after rightsizing. Discounts reduce the rate, not the waste, so a commitment bought on an oversized baseline locks the waste in. You need to know the environment type, how many hours the resources run, whether they tolerate eviction, and how likely the SKU, region or service is to change during the term.",
+  "assumptions": [
+    "Usage has been rightsized, or at least reviewed, before any commitment is sized.",
+    "Commitments are bought centrally at shared or management group scope unless there is a chargeback reason not to.",
+    "Discount ceilings quoted by Microsoft are best cases for specific SKUs and terms. Use the pricing calculator and the purchase recommendations for real figures.",
+    "Reservations bought on or after February 1, 2027 for services that savings plans cover cannot be exchanged. Check the current exchange policy before buying."
+  ],
+  "start": "q_env",
+  "nodes": {
+    "q_env": {
+      "type": "question",
+      "text": "Is this a production workload?",
+      "help": "Dev/test pricing and scheduled shutdown change the answer for non-production before any commitment is considered.",
+      "options": [
+        { "label": "Production", "next": "q_interrupt" },
+        { "label": "Non-production (dev, test, sandbox)", "next": "q_nonprod_hours" }
+      ]
+    },
+    "q_nonprod_hours": {
+      "type": "question",
+      "text": "Does the non-production environment need to run all the time?",
+      "help": "Most dev and test environments are used for a fraction of the week. Shared integration, performance and long soak environments are the usual exceptions.",
+      "options": [
+        { "label": "No, working hours or on demand", "next": "r_devtest_shutdown" },
+        { "label": "Yes, it runs continuously", "next": "r_devtest_always_on" }
+      ]
+    },
+    "q_interrupt": {
+      "type": "question",
+      "text": "Can the compute be evicted at 30 seconds' notice and restarted or replaced without harm?",
+      "help": "Typical fits: batch, rendering, CI agents, stateless queue workers with checkpointing. Typical misfits: databases, quorum systems, anything with a user waiting on one instance.",
+      "options": [
+        { "label": "Yes, it is interruptible", "next": "q_spot_baseline" },
+        { "label": "No", "next": "q_hours" }
+      ]
+    },
+    "q_spot_baseline": {
+      "type": "question",
+      "text": "Does some minimum capacity have to stay available at all times?",
+      "help": "Spot capacity has no SLA and can vanish for a whole region and size at once.",
+      "options": [
+        { "label": "Yes, a guaranteed floor is needed", "next": "r_spot_mix" },
+        { "label": "No, the work can wait", "next": "r_spot_only" }
+      ]
+    },
+    "q_hours": {
+      "type": "question",
+      "text": "How many hours does the resource run?",
+      "help": "Reservations and savings plans are applied hour by hour. A commitment for an hour in which nothing matching runs is lost.",
+      "options": [
+        { "label": "Always on, or nearly", "next": "q_licence" },
+        { "label": "Part time or strongly variable", "next": "r_payg_schedule" },
+        { "label": "New or short-lived, pattern unknown", "next": "r_payg_wait" }
+      ]
+    },
+    "q_licence": {
+      "type": "question",
+      "text": "Does it run Windows Server, SQL Server, RHEL or SLES for which you already hold eligible licenses or subscriptions?",
+      "help": "Windows Server and SQL Server need active Software Assurance or qualifying subscription licenses. Linux needs existing Red Hat or SUSE subscriptions.",
+      "options": [
+        { "label": "Yes", "next": "r_ahb_plus_commit" },
+        { "label": "No, or license-included is intended", "next": "q_stability" }
+      ]
+    },
+    "q_stability": {
+      "type": "question",
+      "text": "Will the service, SKU family and region stay the same for the commitment term?",
+      "help": "Planned rightsizing, a move to containers or PaaS, a newer SKU generation or a region move all count as change.",
+      "options": [
+        { "label": "Yes, stable", "next": "q_service_type" },
+        { "label": "Likely to change", "next": "q_savings_eligible" },
+        { "label": "A stable core plus a changing remainder", "next": "r_layered" }
+      ]
+    },
+    "q_service_type": {
+      "type": "question",
+      "text": "What kind of resource is being committed?",
+      "options": [
+        { "label": "VMs, App Service or other compute", "next": "q_term" },
+        { "label": "Databases", "next": "r_db_reservation" },
+        { "label": "Storage, analytics or AI capacity", "next": "r_capacity_reservation" }
+      ]
+    },
+    "q_term": {
+      "type": "question",
+      "text": "How far ahead can you defend the forecast for this exact SKU family and region?",
+      "help": "Three-year terms give the deepest discount and the longest exposure to change.",
+      "options": [
+        { "label": "Three years", "next": "r_ri_3yr" },
+        { "label": "About one year", "next": "r_ri_1yr" }
+      ]
+    },
+    "q_savings_eligible": {
+      "type": "question",
+      "text": "Is the usage eligible for a savings plan for compute or a savings plan for databases?",
+      "help": "Compute plans cover VMs, App Service, Functions premium plan, Container Instances, Dedicated Host and Container Apps. Database plans cover Azure SQL, PostgreSQL, MySQL and Cosmos DB among others.",
+      "options": [
+        { "label": "Yes", "next": "r_savings_plan" },
+        { "label": "No", "next": "r_payg_wait" }
+      ]
+    },
+    "r_devtest_shutdown": {
+      "type": "result",
+      "title": "Dev/test pricing plus scheduled shutdown, no commitment",
+      "summary": "Put the environment in a dev/test subscription if the team qualifies, stop or scale to zero outside working hours, and stay on pay-as-you-go. Running fewer hours saves more than any discount on hours you did not need.",
+      "why": [
+        "Dev/test offers remove the Windows license charge from VMs and give lower rates on several services for Visual Studio subscribers",
+        "An environment used during working hours runs for well under a third of the week, so shutdown beats a reservation that assumes every hour",
+        "No term commitment on environments that are created and destroyed often"
+      ],
+      "tradeoffs": [
+        "Dev/test subscriptions carry no financially backed SLA and are restricted to development and testing",
+        "Start-up delay and failed restarts become the team's problem",
+        "Disks, public IP addresses and other non-compute resources keep billing while VMs are deallocated"
+      ],
+      "watch": [
+        "Every user of a dev/test subscription needs an active Visual Studio subscription, apart from acceptance testers",
+        "The Microsoft Customer Agreement dev/test plan is available only when buying through a Microsoft sales representative, and not through the partner-led channel",
+        "Stopped is not deallocated. A VM stopped from inside the operating system still bills for compute"
+      ],
+      "alternatives": [
+        { "name": "Ephemeral environments from infrastructure as code", "when": "The environment can be created per branch or per test run and deleted afterwards." },
+        { "name": "Spot VMs for build and test agents", "when": "Jobs can be retried after eviction." }
+      ],
+      "links": [
+        { "text": "Azure dev/test offer overview", "url": "https://learn.microsoft.com/en-us/azure/devtest/offer/overview-what-is-devtest-offer-visual-studio" },
+        { "text": "States and billing status of Azure Virtual Machines", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_devtest_always_on": {
+      "type": "result",
+      "title": "Dev/test pricing, covered by shared-scope commitments",
+      "summary": "Use dev/test pricing for the license saving and let an existing shared-scope savings plan or reservation absorb the always-on compute. Do not buy a commitment sized for this environment alone unless it will outlive the term.",
+      "why": [
+        "Shared and management group scope commitments apply to any matching usage, so a long-running test environment soaks up benefit production does not use in a given hour",
+        "Dev/test rates and commitment discounts address different parts of the bill: license and compute"
+      ],
+      "tradeoffs": [
+        "A commitment that only this environment uses becomes waste when the environment is retired",
+        "Non-production starts to depend on a production purchasing decision, which complicates chargeback"
+      ],
+      "watch": [
+        "Confirm that the scope of the shared commitment includes the dev/test subscription",
+        "Challenge the always-on requirement first. Soak and integration environments often need days, not months"
+      ],
+      "alternatives": [
+        { "name": "Pay-as-you-go with a smaller SKU", "when": "The environment does not need production sizing to be useful." }
+      ],
+      "links": [
+        { "text": "What are savings plans?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/savings-plan-compute-overview" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_spot_mix": {
+      "type": "result",
+      "title": "Regular-priority baseline plus Spot above it",
+      "summary": "Run the guaranteed floor on regular VMs and add Spot capacity for the rest, using Spot Priority Mix on a Flexible scale set or a Spot node pool beside a regular pool in AKS. Commit the floor with a reservation or savings plan.",
+      "why": [
+        "The floor keeps the service alive when Spot capacity is reclaimed",
+        "Spot carries the deepest discount Azure offers on compute for the interruptible share",
+        "The baseline is exactly the stable, always-on usage commitments are designed for"
+      ],
+      "tradeoffs": [
+        "The application must handle eviction: checkpointing, idempotent work and fast replacement",
+        "Throughput varies with Spot availability, so completion times are not predictable",
+        "Two capacity pools to monitor, with separate quotas"
+      ],
+      "watch": [
+        "Spot VMs have no SLA and are evicted with 30 seconds' notice",
+        "B-series sizes are not supported for Spot, and a Spot node pool cannot be the default AKS node pool",
+        "Spread across several sizes and zones. One size in one region can be reclaimed all at once",
+        "With the Deallocate eviction policy, disks keep billing and the VMs still count against quota"
+      ],
+      "alternatives": [
+        { "name": "Regular VMs with autoscale", "when": "Eviction handling costs more engineering time than Spot saves." }
+      ],
+      "links": [
+        { "text": "Spot Priority Mix for Virtual Machine Scale Sets", "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/spot-priority-mix" },
+        { "text": "Add an Azure Spot node pool to an AKS cluster", "url": "https://learn.microsoft.com/en-us/azure/aks/spot-node-pool" },
+        { "text": "Build workloads with Azure Spot Virtual Machines", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/spot/spot-eviction" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_spot_only": {
+      "type": "result",
+      "title": "Spot VMs or Spot node pools only",
+      "summary": "Run the whole job on Spot capacity and accept that it pauses when capacity is reclaimed. Suits batch, rendering, simulation, CI and other work with a deadline measured in hours or days.",
+      "why": [
+        "No capacity has to be guaranteed, so nothing needs regular-priority pricing",
+        "Work can be checkpointed and resumed, which removes the cost of eviction"
+      ],
+      "tradeoffs": [
+        "No availability guarantee at all. A deployment or restart can fail for lack of capacity",
+        "Pricing is variable by region and size",
+        "Orchestration must detect eviction and reschedule"
+      ],
+      "watch": [
+        "Set the maximum price to -1 to avoid price-based eviction and pay up to the regular rate",
+        "Use the Delete eviction policy for stateless workers so that disks do not keep billing",
+        "Check eviction rate and price history per size and region in Azure Resource Graph before choosing sizes",
+        "Spot is not available on every offer type. Check the subscription offer"
+      ],
+      "alternatives": [
+        { "name": "Regular baseline plus Spot", "when": "A missed deadline has a business cost." },
+        { "name": "Spot Plus (preview)", "when": "You want better runtime and eviction signals and can use a preview feature." }
+      ],
+      "links": [
+        { "text": "About Azure Spot Virtual Machines", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/spot-vms" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_payg_schedule": {
+      "type": "result",
+      "title": "Pay-as-you-go with autoscale or a schedule",
+      "summary": "Keep variable and part-time usage on pay-as-you-go and make it elastic: autoscale, scale to zero, or start and stop on a schedule. Commit only to the floor that is present every hour across the whole estate.",
+      "why": [
+        "A commitment is charged every hour of the term whether or not matching usage exists",
+        "Elasticity removes the cost of idle hours completely, which no discount does"
+      ],
+      "tradeoffs": [
+        "Highest unit rate for the hours that do run",
+        "Scale-out and start-up latency become design concerns"
+      ],
+      "watch": [
+        "Look at the estate, not the workload. Many part-time workloads often add up to a steady floor that a shared savings plan can cover",
+        "Check that minimum instance counts and always-ready instances are not quietly recreating an always-on bill"
+      ],
+      "alternatives": [
+        { "name": "Savings plan sized to the hourly minimum", "when": "Usage never drops below a known floor even at the quietest hour." },
+        { "name": "Serverless or consumption tier", "when": "Utilization is low and bursty enough that per-execution billing costs less than provisioned capacity." }
+      ],
+      "links": [
+        { "text": "Architecture strategies for optimizing scaling costs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/optimize-scaling-costs" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_payg_wait": {
+      "type": "result",
+      "title": "Stay on pay-as-you-go until the shape is known",
+      "summary": "Do not commit yet. Run for a few billing cycles, rightsize, then use the purchase recommendations, which are based on actual usage, to size a commitment.",
+      "why": [
+        "Sizing a commitment needs usage history that a new workload does not have",
+        "Usage that is not covered by a savings plan and is likely to change has no flexible commitment option"
+      ],
+      "tradeoffs": [
+        "Full pay-as-you-go rates in the meantime",
+        "Easy to forget to revisit. Put a review date in the cost model"
+      ],
+      "watch": [
+        "Reservation refunds are capped per billing scope in a rolling 12-month window, so a wrong reservation is not always recoverable",
+        "Savings plans cannot be canceled or refunded"
+      ],
+      "alternatives": [
+        { "name": "One-year savings plan at a conservative amount", "when": "The estate already has a stable eligible floor that this workload simply adds to." }
+      ],
+      "links": [
+        { "text": "Decide between a savings plan and a reservation", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/decide-between-savings-plan-reservation" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_ahb_plus_commit": {
+      "type": "result",
+      "title": "Azure Hybrid Benefit first, then commit the compute",
+      "summary": "Apply Azure Hybrid Benefit to remove the license part of the rate, then cover the remaining compute with a reservation if the SKU and region are stable, or a savings plan if they are not. The two stack because they discount different meters.",
+      "why": [
+        "Reservations and compute savings plans cover infrastructure only, not Windows Server or SQL Server license charges",
+        "Hybrid Benefit reduces a Windows VM to the base compute rate, which equals the Linux rate",
+        "The licenses are already paid for, so not applying them is a pure loss"
+      ],
+      "tradeoffs": [
+        "License compliance becomes an ongoing duty: the benefit is valid only while Software Assurance or the subscription is active",
+        "Licenses assigned to Azure are no longer available on-premises after the migration allowance, except where Datacenter edition rules allow dual use"
+      ],
+      "watch": [
+        "Windows Server needs at least 8 core licenses per VM, and more for larger sizes",
+        "For Azure SQL Database, Hybrid Benefit applies only to provisioned vCore. It does not apply to DTU or serverless, and it is not available for new Hyperscale databases",
+        "The benefit is off by default on new resources. Use Azure Policy to audit or enforce license type",
+        "Reservations for RHEL and SUSE software plans cannot be exchanged or refunded"
+      ],
+      "alternatives": [
+        { "name": "License-included pay-as-you-go", "when": "Software Assurance is lapsing or the workload is short-lived." },
+        { "name": "Move to a platform without the license", "when": "PostgreSQL, MySQL or Linux containers meet the requirement and migration cost is justified." }
+      ],
+      "links": [
+        { "text": "Azure Hybrid Benefit for Windows Server", "url": "https://learn.microsoft.com/en-us/windows-server/get-started/azure-hybrid-benefit" },
+        { "text": "Azure Hybrid Benefit for Azure SQL", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/azure-hybrid-benefit" },
+        { "text": "Azure Hybrid Benefit for Linux VMs", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/linux/azure-hybrid-benefit-linux" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_db_reservation": {
+      "type": "result",
+      "title": "Database reserved capacity, or a savings plan for databases",
+      "summary": "For a stable database tier, buy reserved capacity for the vCores or request units it uses every hour. If the engine, tier or region may change, use a savings plan for databases, which applies across database services at a lower discount.",
+      "why": [
+        "Production databases are among the steadiest usage in most estates",
+        "Reserved capacity gives the deeper discount when fully used",
+        "The database savings plan follows usage across Azure SQL, PostgreSQL, MySQL and Cosmos DB without exchanges"
+      ],
+      "tradeoffs": [
+        "Reservations cover compute or throughput only. Storage, backup, license and networking stay at normal rates",
+        "A reservation is tied to a deployment model, tier and region"
+      ],
+      "watch": [
+        "Cosmos DB autoscale throughput consumes reserved capacity at 1.5 times the standard rate",
+        "Reserve the high availability or zone redundancy add-on as well where the service bills it as extra compute",
+        "From February 1, 2027 new reservations for services a savings plan covers cannot be exchanged"
+      ],
+      "alternatives": [
+        { "name": "Serverless compute tier", "when": "The database is idle for long periods and can tolerate resume delay." }
+      ],
+      "links": [
+        { "text": "What are Azure Reservations?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/save-compute-costs-reservations" },
+        { "text": "What are savings plans?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/savings-plan-compute-overview" }
+      ],
+      "guide": "cost-by-service"
+    },
+    "r_capacity_reservation": {
+      "type": "result",
+      "title": "Service-specific reserved capacity or pre-purchase",
+      "summary": "Use the commitment the service offers: reserved capacity for Blob, Files, Azure NetApp Files and Backup storage, a Fabric capacity reservation, Databricks commit units, or a provisioned throughput reservation for Foundry Models. Each has its own terms and exchange rules.",
+      "why": [
+        "Savings plans do not cover storage, analytics capacity or model throughput",
+        "Usage of these services is usually measurable and steady once in production"
+      ],
+      "tradeoffs": [
+        "Pre-purchase plans such as Databricks commit units cannot be exchanged or refunded",
+        "Capacity reservations cover capacity only, never transactions, retrieval or data transfer"
+      ],
+      "watch": [
+        "Provisioned throughput bills hourly whether used or not. Buy the reservation after the deployment is sized, and match the deployment type: Global, Data Zone and Regional reservations are not interchangeable",
+        "Blob reserved capacity is sold in large fixed units and does not cover every tier",
+        "A Fabric reservation does not cover pay-as-you-go overage or on-demand meters"
+      ],
+      "alternatives": [
+        { "name": "Pay-as-you-go with lifecycle tiering", "when": "Storage volume is still growing or the tier mix is changing." }
+      ],
+      "links": [
+        { "text": "What are Azure Reservations?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/save-compute-costs-reservations" },
+        { "text": "Microsoft Foundry provisioned throughput reservations", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/microsoft-foundry" }
+      ],
+      "guide": "cost-by-service"
+    },
+    "r_ri_3yr": {
+      "type": "result",
+      "title": "Three-year reservation",
+      "summary": "Buy a three-year reservation at shared scope with instance size flexibility on. This is the deepest standing discount for compute that will not change, at the price of the longest lock-in.",
+      "why": [
+        "Usage is always on and the SKU family and region are fixed for the term",
+        "A fully used reservation gives a greater saving than a savings plan",
+        "Instance size flexibility lets the discount follow resizes within the same size group"
+      ],
+      "tradeoffs": [
+        "Three years is longer than most SKU generations stay current",
+        "Refunds are capped per billing scope in a rolling 12-month window",
+        "A reservation is a billing discount only and does not reserve capacity"
+      ],
+      "watch": [
+        "Reservations bought on or after February 1, 2027 for services covered by savings plans cannot be exchanged",
+        "Since July 1, 2026 reservations for a list of older VM series can no longer be bought or renewed. Check the series before planning a renewal",
+        "Monthly payment costs the same as upfront, so there is rarely a reason to pay upfront",
+        "Pair with an on-demand capacity reservation if you also need guaranteed capacity"
+      ],
+      "alternatives": [
+        { "name": "Three-year savings plan", "when": "You want the term discount without tying it to a SKU family or region." },
+        { "name": "One-year reservation", "when": "A newer VM generation or a platform change is plausible within three years." }
+      ],
+      "links": [
+        { "text": "Self-service exchanges and refunds for Azure Reservations", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/exchange-and-refund-azure-reservations" },
+        { "text": "Virtual machine size flexibility with Reserved VM Instances", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/reserved-vm-instance-size-flexibility" },
+        { "text": "Transition guide for retired Azure Reserved VM Instances", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/manage-legacy-vm-reservations-after-july-1-2026" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_ri_1yr": {
+      "type": "result",
+      "title": "One-year reservation",
+      "summary": "Buy a one-year reservation for the always-on baseline and review at renewal. Lower discount than three years, much lower risk of being stranded on an old SKU.",
+      "why": [
+        "The forecast is credible for a year but not for three",
+        "A fully used reservation still beats a savings plan of the same term on rate"
+      ],
+      "tradeoffs": [
+        "Smaller discount than the three-year term",
+        "Annual renewal decisions need an owner"
+      ],
+      "watch": [
+        "Turn off automatic renewal if the workload is due to be rearchitected",
+        "The same exchange restriction applies to reservations bought on or after February 1, 2027"
+      ],
+      "alternatives": [
+        { "name": "One-year savings plan", "when": "Any doubt about SKU family or region. The rate is a little higher and the flexibility much greater." }
+      ],
+      "links": [
+        { "text": "What are Azure Reservations?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/save-compute-costs-reservations" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_savings_plan": {
+      "type": "result",
+      "title": "Savings plan for compute or for databases",
+      "summary": "Commit to an hourly spend with a savings plan. It applies automatically across eligible services, sizes and regions, so it survives rightsizing, modernization and region moves.",
+      "why": [
+        "The usage is persistent but its shape will change",
+        "No exchange is ever needed because the plan is not tied to a SKU",
+        "Benefits apply first to the usage with the highest discount"
+      ],
+      "tradeoffs": [
+        "Lower discount than a fully used reservation",
+        "Cannot be canceled, refunded or exchanged",
+        "Unused commitment in any hour is lost"
+      ],
+      "watch": [
+        "Size the hourly amount on the quietest hours, after reservations are counted, not on the average",
+        "Compute and database plans are separate purchases with separate eligible services",
+        "Savings plans are not available on every offer type. Enterprise Agreement, Microsoft Customer Agreement and Microsoft Partner Agreement are supported"
+      ],
+      "alternatives": [
+        { "name": "Reservation", "when": "The resource is fixed and you want the maximum rate reduction." },
+        { "name": "Trade in underused reservations", "when": "Existing compute or database reservations no longer match usage. They can be traded in for a savings plan." }
+      ],
+      "links": [
+        { "text": "What are savings plans?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/savings-plan-compute-overview" },
+        { "text": "Reservation trade-in for savings plans", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/reservation-trade-in" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_layered": {
+      "type": "result",
+      "title": "Layered: reservations, then a savings plan, then pay-as-you-go or Spot",
+      "summary": "Cover the unchanging core with reservations, the persistent but changing layer with a savings plan, and leave peaks on pay-as-you-go or Spot. This is the usual end state for a mature estate.",
+      "why": [
+        "Each layer gets the deepest discount its predictability allows",
+        "Reservations are consumed before savings plans, so the two do not compete for the same usage",
+        "Peaks are not committed, so nothing is wasted when they do not occur"
+      ],
+      "tradeoffs": [
+        "Needs someone to watch utilization of both instruments and rebalance",
+        "Showback is harder because the discount lands wherever usage matched that hour"
+      ],
+      "watch": [
+        "Follow Microsoft's sequence: rightsize, fix or trade in underused reservations, then buy new reservations, then savings plans",
+        "Track utilization of every commitment. Underused commitments are a cost, not a saving",
+        "Use amortized cost views for chargeback so that upfront purchases are spread across the term"
+      ],
+      "alternatives": [
+        { "name": "Savings plan only", "when": "The team cannot spare effort to manage reservations and accepts a somewhat lower discount." }
+      ],
+      "links": [
+        { "text": "Decide between a savings plan and a reservation", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/decide-between-savings-plan-reservation" }
+      ],
+      "guide": "cost-optimization"
+    }
+  },
+  "sources": [
+    { "text": "What are Azure Reservations?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/save-compute-costs-reservations" },
+    { "text": "What are savings plans?", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/savings-plan-compute-overview" },
+    { "text": "Decide between a savings plan and a reservation", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/decide-between-savings-plan-reservation" },
+    { "text": "Self-service exchanges and refunds for Azure Reservations", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/reservations/exchange-and-refund-azure-reservations" },
+    { "text": "About Azure Spot Virtual Machines", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/spot-vms" }
+  ]
+}

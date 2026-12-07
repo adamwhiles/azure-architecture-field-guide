@@ -1,0 +1,335 @@
+{
+  "id": "ai-build-approach",
+  "title": "Choose how to build an AI solution",
+  "category": "ai",
+  "summary": "Adopt Microsoft 365 Copilot, extend it, build in Copilot Studio, build on Microsoft Foundry, use classic ML or a prebuilt Foundry Tool, or use no AI at all.",
+  "intro": "Use this tree at the start of a proposal review to check that the solution sits on the right layer. Microsoft's Cloud Adoption Framework guidance is to choose the option that meets the requirement with the least operational responsibility. You need to know who the users are, where they work, which data the solution needs and what control or compliance requirements are written down.",
+  "assumptions": [
+    "The organization uses Microsoft 365 and Azure, and licensing for Microsoft 365 Copilot or Copilot Studio can be obtained if chosen.",
+    "Product names and feature status are as of December 2026. Check preview status before committing.",
+    "One use case is assessed at a time. A portfolio usually ends up using several of these results."
+  ],
+  "start": "q_need",
+  "nodes": {
+    "q_need": {
+      "type": "question",
+      "text": "What does the use case need at its core?",
+      "help": "Many AI proposals are rules, search or reporting problems. Decide this before anything else.",
+      "options": [
+        { "label": "Known rules, lookup or reporting", "next": "r_no_ai" },
+        { "label": "Prediction from structured history", "next": "r_classic_ml" },
+        { "label": "Extract, transcribe, translate or detect", "next": "q_prebuilt" },
+        { "label": "Understand, generate, converse or act", "next": "q_users" }
+      ]
+    },
+    "q_prebuilt": {
+      "type": "question",
+      "text": "Does a prebuilt Foundry Tool handle your real samples with acceptable accuracy?",
+      "help": "Test Document Intelligence, Content Understanding, Speech, Translator, Language or Vision on a representative sample before deciding.",
+      "options": [
+        { "label": "Yes, a prebuilt or lightly customized model works", "next": "r_foundry_tool" },
+        { "label": "No, it needs a model trained on our data", "next": "r_classic_ml" },
+        { "label": "No, it needs reasoning over the content", "next": "q_users" }
+      ]
+    },
+    "q_users": {
+      "type": "question",
+      "text": "Who uses the solution and where do they work?",
+      "options": [
+        { "label": "Employees, inside Microsoft 365 apps and Teams", "next": "q_m365_scope" },
+        { "label": "Employees, in a line-of-business app or portal", "next": "q_control" },
+        { "label": "Customers or partners", "next": "q_control" },
+        { "label": "Nobody: background or event-driven automation", "next": "q_control" }
+      ]
+    },
+    "q_m365_scope": {
+      "type": "question",
+      "text": "Is the need general productivity, or a scoped assistant over specific knowledge and actions?",
+      "options": [
+        { "label": "General productivity across work content", "next": "r_m365_copilot" },
+        { "label": "Scoped assistant for a team, process or domain", "next": "q_m365_engine" }
+      ]
+    },
+    "q_m365_engine": {
+      "type": "question",
+      "text": "Do you need your own model, custom orchestration, proactive behavior, or channels outside Microsoft 365?",
+      "help": "These are the cases where Microsoft says to use a custom engine agent instead of a declarative agent.",
+      "options": [
+        { "label": "No, Copilot's orchestrator and models are fine", "next": "r_declarative_agent" },
+        { "label": "Yes, at least one of these", "next": "q_control" }
+      ]
+    },
+    "q_control": {
+      "type": "question",
+      "text": "Are there written requirements a SaaS agent builder cannot meet?",
+      "help": "Examples: a specific model or version, a defined processing region, private network paths to every dependency, evaluation gates in a release pipeline, or custom guardrails.",
+      "options": [
+        { "label": "Yes", "next": "q_orchestration" },
+        { "label": "No", "next": "q_builders" },
+        { "label": "Not sure yet", "next": "q_builders" }
+      ]
+    },
+    "q_builders": {
+      "type": "question",
+      "text": "Who will build and maintain it, and how fast is value needed?",
+      "options": [
+        { "label": "Makers or a fusion team, value in weeks", "next": "r_copilot_studio" },
+        { "label": "Professional developers with a delivery pipeline", "next": "q_orchestration" }
+      ]
+    },
+    "q_orchestration": {
+      "type": "question",
+      "text": "How much control over orchestration and runtime do you need?",
+      "help": "Start with the least control that works. You can move from a prompt agent to code later.",
+      "options": [
+        { "label": "Instructions, tools and knowledge are enough", "next": "r_foundry_prompt_agent" },
+        { "label": "Our own agent code, managed hosting is fine", "next": "r_foundry_hosted_agent" },
+        { "label": "Full control of runtime, network and scaling", "next": "r_procode_own_compute" }
+      ]
+    },
+    "r_no_ai": {
+      "type": "result",
+      "title": "No AI: rules, search or analytics",
+      "summary": "Implement the logic in code, a workflow or a rules engine, or solve it with search and reporting. Add a model later only for the specific step that needs language understanding.",
+      "why": [
+        "The logic is known in advance, so deterministic code is testable, explainable and cheaper to run.",
+        "Search with good metadata and filters, or a report over a semantic model, answers lookup and counting questions more reliably than a language model."
+      ],
+      "tradeoffs": [
+        "No natural-language flexibility. Unusual phrasing or unstructured input needs a different approach."
+      ],
+      "watch": [
+        "Scope creep back into AI. If users later need free-text questions, add a retrieval or model step at that point, not a redesign.",
+        "If the request is natural-language questions over Fabric data, a Fabric data agent may fit with little build effort."
+      ],
+      "alternatives": [
+        { "name": "Fabric data agent", "when": "Users want to ask analytical questions in plain language over data already in Fabric." },
+        { "name": "Foundry IQ (Azure AI Search) without generation", "when": "The need is finding documents, and ranked results are enough." }
+      ],
+      "links": [
+        { "text": "AI adoption strategy (Cloud Adoption Framework)", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai/strategy" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_classic_ml": {
+      "type": "result",
+      "title": "Classic machine learning on Azure Machine Learning",
+      "summary": "Train and serve a custom model with Azure Machine Learning: automated ML or custom training, a model registry, and managed online or batch endpoints with MLOps.",
+      "why": [
+        "Prediction, scoring and forecasting from structured history are cheaper and more measurable with a trained model than with a language model.",
+        "Azure Machine Learning provides training compute, automated ML for tabular data, registries and endpoints that Foundry does not offer broadly."
+      ],
+      "tradeoffs": [
+        "You own the training pipeline, data quality, drift monitoring and retraining.",
+        "Needs data science and MLOps skills, and labeled history of sufficient quality."
+      ],
+      "watch": [
+        "SDK v1 and CLI v1 are out of support, and prompt flow retires April 20, 2027. Reject designs that depend on them.",
+        "Online endpoints need capacity and a blue-green rollout plan like any other service."
+      ],
+      "alternatives": [
+        { "name": "Microsoft Fabric data science", "when": "Data and data scientists already work in Fabric." },
+        { "name": "Azure Databricks", "when": "The organization has standardized on Databricks for data engineering and ML." },
+        { "name": "A prebuilt Foundry Tool", "when": "A prebuilt model reaches acceptable accuracy without training." }
+      ],
+      "links": [
+        { "text": "What is Azure Machine Learning?", "url": "https://learn.microsoft.com/en-us/azure/machine-learning/overview-what-is-azure-machine-learning" },
+        { "text": "Microsoft AI and machine learning products", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/data-science-and-machine-learning" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_foundry_tool": {
+      "type": "result",
+      "title": "A prebuilt Foundry Tool",
+      "summary": "Call the task-specific service: Document Intelligence or Content Understanding for documents, Speech for audio, Translator, Language or Vision. Wrap it in your own application or workflow.",
+      "why": [
+        "A purpose-built model with confidence scores beats a general model on well-defined perception tasks.",
+        "No training, no prompt design and a predictable per-transaction cost model."
+      ],
+      "tradeoffs": [
+        "Limited to what the service supports. Unusual document types or domains may need custom models or a generative approach."
+      ],
+      "watch": [
+        "Several older services are retired or retiring, including LUIS, QnA Maker, Anomaly Detector, Personalizer and Custom Vision. Check the current list.",
+        "Document Intelligence suits standard structured forms and offers containers. Content Understanding suits multimodal and unstructured content and uses your own Foundry model deployments.",
+        "Check regional availability and the API version lifecycle of the specific tool."
+      ],
+      "alternatives": [
+        { "name": "A multimodal model in Foundry Models", "when": "Fields must be inferred or the layout varies too much for a prebuilt model." },
+        { "name": "Custom model on Azure Machine Learning", "when": "You have labeled data and need accuracy the prebuilt service cannot reach." }
+      ],
+      "links": [
+        { "text": "What are Foundry Tools?", "url": "https://learn.microsoft.com/en-us/azure/ai-services/what-are-ai-services" },
+        { "text": "Choose between Content Understanding and Document Intelligence", "url": "https://learn.microsoft.com/en-us/azure/ai-services/content-understanding/choosing-right-ai-tool" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_m365_copilot": {
+      "type": "result",
+      "title": "Microsoft 365 Copilot as is",
+      "summary": "License Microsoft 365 Copilot for the target users and invest in data hygiene and adoption instead of building anything.",
+      "why": [
+        "Users already work in Microsoft 365 and the need is general productivity over work content.",
+        "It inherits Microsoft 365 identity, permissions and compliance, with no infrastructure to run."
+      ],
+      "tradeoffs": [
+        "No control over models, orchestration or release timing.",
+        "Per-user license cost regardless of how much each user gets from it."
+      ],
+      "watch": [
+        "Oversharing: Copilot surfaces whatever the user can already access. Fix SharePoint and Teams permissions and sensitivity labels first.",
+        "Content outside Microsoft 365 is invisible unless you add Copilot connectors.",
+        "Define an adoption measure, otherwise value cannot be shown."
+      ],
+      "alternatives": [
+        { "name": "Declarative agent", "when": "A team needs a scoped assistant with specific knowledge and actions." },
+        { "name": "Copilot Chat without the full license", "when": "Users only need secure general chat and occasional pay-as-you-go agents." }
+      ],
+      "links": [
+        { "text": "AI adoption strategy (Cloud Adoption Framework)", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai/strategy" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_declarative_agent": {
+      "type": "result",
+      "title": "Microsoft 365 Copilot with a declarative agent and connectors",
+      "summary": "Build a declarative agent: instructions, scoped knowledge and actions that run on Copilot's orchestrator and models. Add Copilot connectors to bring in content from other systems.",
+      "why": [
+        "Users stay in Copilot, Teams and Office, and the agent inherits Microsoft 365 security and compliance.",
+        "Fastest route to a scoped assistant, with no hosting and no model operations."
+      ],
+      "tradeoffs": [
+        "You cannot choose the model, control orchestration or gate releases with your own evaluations.",
+        "No proactive messaging, and reach is limited to Microsoft 365 surfaces."
+      ],
+      "watch": [
+        "Synced connectors copy content into the Microsoft Graph index. Check permission mapping and data classification for each source.",
+        "Tooling and packaging in this area changed in 2026. Confirm the current recommended toolchain before starting.",
+        "Users without a full Copilot license may incur metered usage."
+      ],
+      "alternatives": [
+        { "name": "Custom engine agent", "when": "You need your own model, custom orchestration, proactive behavior or other channels." },
+        { "name": "Copilot Studio agent", "when": "The agent needs richer workflows and connectors, or must also run outside Microsoft 365." }
+      ],
+      "links": [
+        { "text": "Microsoft 365 Copilot extensibility overview", "url": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/overview" },
+        { "text": "Custom engine agents overview", "url": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/overview-custom-engine-agent" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_copilot_studio": {
+      "type": "result",
+      "title": "Microsoft Copilot Studio agent",
+      "summary": "Build the agent in Copilot Studio on a governed Power Platform environment, using connectors, agent flows and Model Context Protocol tools, and publish to the channels users need.",
+      "why": [
+        "No written requirement forces pro-code control, and makers can deliver in weeks.",
+        "Prebuilt connectors to business systems and managed hosting remove most engineering work."
+      ],
+      "tradeoffs": [
+        "Limited model choice and less control over orchestration, evaluation and network paths than Foundry.",
+        "Consumption billing in Copilot Credits is harder to forecast than a fixed license."
+      ],
+      "watch": [
+        "Data is stored in the environment's Dataverse region, but cross-geo models can process elsewhere unless the admin setting blocks it.",
+        "Set up environment strategy, data loss prevention policies and an agent inventory before makers start.",
+        "Some harnesses and features are in preview. Check status for each capability the design uses."
+      ],
+      "alternatives": [
+        { "name": "Foundry Agent Service", "when": "Requirements for model choice, evaluation gates or network isolation appear." },
+        { "name": "Declarative agent", "when": "The agent only needs to live in Microsoft 365 Copilot with scoped knowledge." }
+      ],
+      "links": [
+        { "text": "What is Microsoft Copilot Studio?", "url": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/fundamentals-what-is-copilot-studio" },
+        { "text": "Copilot Studio billing and licensing", "url": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/billing-licensing" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_foundry_prompt_agent": {
+      "type": "result",
+      "title": "Foundry Agent Service prompt agent",
+      "summary": "Define a prompt agent in Microsoft Foundry: a model you choose, instructions, tools and knowledge, hosted and run by Foundry Agent Service and called from your application.",
+      "why": [
+        "You control the model, deployment type, region, guardrails and evaluation, without writing orchestration code.",
+        "Microsoft runs the agent loop, conversation state and tool execution."
+      ],
+      "tradeoffs": [
+        "Orchestration is limited to what configuration allows. Complex branching or custom state needs a hosted agent or your own code.",
+        "You still build and run the front end, identity flow and grounding pipeline."
+      ],
+      "watch": [
+        "Conversation state is stored by the service. Add it to the data map and decide on customer-managed storage where offered.",
+        "Check GA status for each tool, for memory and for agent guardrails.",
+        "Plan quota and a model upgrade process from the start."
+      ],
+      "alternatives": [
+        { "name": "Foundry hosted agent", "when": "You need your own code or framework but still want managed hosting." },
+        { "name": "Copilot Studio agent", "when": "The control requirements turn out not to be real and makers can own it." }
+      ],
+      "links": [
+        { "text": "Foundry Agent Service overview", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/overview" },
+        { "text": "What is Microsoft Foundry?", "url": "https://learn.microsoft.com/en-us/azure/foundry/what-is-foundry" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_foundry_hosted_agent": {
+      "type": "result",
+      "title": "Foundry Agent Service hosted agent",
+      "summary": "Write the agent with Microsoft Agent Framework or another supported framework, package it as a container, and let Foundry Agent Service host it with a managed endpoint, identity, scaling and tracing.",
+      "why": [
+        "You need custom orchestration code but not the burden of running the agent runtime.",
+        "Each agent gets a Microsoft Entra agent identity and per-session isolation, with observability built in."
+      ],
+      "tradeoffs": [
+        "Bound to the regions, protocols, session limits and network options the service supports.",
+        "More engineering than a prompt agent: code, container builds and a delivery pipeline."
+      ],
+      "watch": [
+        "Some framework hosting packages and session features were still prerelease or preview. Verify before committing.",
+        "Billing is per active session on allocated CPU and memory, in addition to model tokens.",
+        "Confirm private networking support for every dependency the agent calls."
+      ],
+      "alternatives": [
+        { "name": "Custom app on your own compute", "when": "You need runtime, network or scaling control beyond what hosted agents offer." },
+        { "name": "Prompt agent", "when": "Configuration covers the behavior and code adds no value." }
+      ],
+      "links": [
+        { "text": "What are hosted agents?", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agents" },
+        { "text": "Microsoft Agent Framework overview", "url": "https://learn.microsoft.com/en-us/agent-framework/overview/" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_procode_own_compute": {
+      "type": "result",
+      "title": "Pro-code app or agent on your own compute",
+      "summary": "Build the orchestration with Microsoft Agent Framework or another framework and run it on App Service, Container Apps or AKS, calling Foundry Models and Foundry IQ through private endpoints and a gateway.",
+      "why": [
+        "Written requirements demand full control of runtime, network isolation, scaling, state and release gates.",
+        "The application is more than an agent: it has its own APIs, data and user experience."
+      ],
+      "tradeoffs": [
+        "Highest engineering and operations cost of all options, and the longest time to production.",
+        "You build state management, tracing, evaluation and safety layers that managed options include."
+      ],
+      "watch": [
+        "Start new work on Microsoft Agent Framework, not AutoGen (maintenance mode) or prompt flow (retiring April 20, 2027).",
+        "Follow the baseline Foundry chat reference architecture for identity, network and gateway design.",
+        "Use the hosting tree to choose compute."
+      ],
+      "alternatives": [
+        { "name": "Foundry hosted agent", "when": "The control requirements are about code, not about the runtime platform." },
+        { "name": "Custom engine agent in Microsoft 365", "when": "The same agent must also appear in Copilot or Teams." }
+      ],
+      "links": [
+        { "text": "Baseline Microsoft Foundry chat reference architecture", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-microsoft-foundry-chat" },
+        { "text": "Application design for AI workloads", "url": "https://learn.microsoft.com/en-us/azure/well-architected/ai/application-design" }
+      ],
+      "guide": "ai-architecture"
+    }
+  },
+  "sources": [
+    { "text": "AI adoption strategy (Cloud Adoption Framework)", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai/strategy" },
+    { "text": "Get started with AI architecture design", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/ai-get-started" },
+    { "text": "What is Microsoft Foundry?", "url": "https://learn.microsoft.com/en-us/azure/foundry/what-is-foundry" },
+    { "text": "Microsoft 365 Copilot extensibility overview", "url": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/overview" }
+  ]
+}

@@ -1,0 +1,411 @@
+{
+  "id": "ai-vector-store",
+  "title": "Choose a vector store or retrieval service",
+  "category": "ai",
+  "summary": "Azure AI Search, vector search in your operational database, managed file search, Redis or Fabric, based on where the data lives and what retrieval quality you need.",
+  "intro": "Use this tree when a design needs similarity search or retrieval for a generative AI workload. The main forks are where the source data already lives, whether you need hybrid search with semantic ranking, and whether results must be trimmed per user or tenant. Azure AI Search was renamed Foundry IQ in late 2026 and both names appear in Microsoft documentation.",
+  "assumptions": [
+    "Retrieval quality matters more than the vector index algorithm. Most services listed use DiskANN or HNSW and perform acceptably at typical enterprise scale.",
+    "Feature status for vector capabilities changes often. Confirm general availability for the specific index type and tier before committing.",
+    "A new dedicated vector database from outside Azure is out of scope."
+  ],
+  "start": "q_scope",
+  "nodes": {
+    "q_scope": {
+      "type": "question",
+      "text": "What are you retrieving over?",
+      "options": [
+        { "label": "A few files uploaded to one agent or chat", "next": "q_simple_files" },
+        { "label": "Documents from one or more repositories", "next": "q_doc_acl" },
+        { "label": "Records in an operational database", "next": "q_db" },
+        { "label": "A semantic cache or short-lived session memory", "next": "r_redis" },
+        { "label": "Analytics data in Microsoft Fabric", "next": "q_fabric" }
+      ]
+    },
+    "q_simple_files": {
+      "type": "question",
+      "text": "Do you need control of chunking, ranking or per-user security on those files?",
+      "help": "Managed file search chunks and embeds for you with fixed defaults, and anyone who can use the agent can retrieve from its files.",
+      "options": [
+        { "label": "No, managed defaults are fine", "next": "r_file_search" },
+        { "label": "Yes", "next": "q_doc_acl" }
+      ]
+    },
+    "q_doc_acl": {
+      "type": "question",
+      "text": "Must results be trimmed by each user's permissions on the source documents?",
+      "options": [
+        { "label": "Yes", "next": "r_search_acl" },
+        { "label": "No", "next": "q_ranking" }
+      ]
+    },
+    "q_ranking": {
+      "type": "question",
+      "text": "Do you need hybrid keyword and vector search with semantic reranking, or agentic retrieval?",
+      "help": "Choose yes when users search with exact terms such as product codes as well as natural language, or when answer quality depends on getting the best few passages.",
+      "options": [
+        { "label": "Yes, relevance is critical", "next": "q_scale_search" },
+        { "label": "No, simple similarity is enough", "next": "q_existing_db" }
+      ]
+    },
+    "q_scale_search": {
+      "type": "question",
+      "text": "Is this a multitenant solution with many small tenants that each need isolated content?",
+      "options": [
+        { "label": "Yes, many tenants", "next": "r_search_multitenant" },
+        { "label": "No, one organization or a few large tenants", "next": "r_search_standard" }
+      ]
+    },
+    "q_existing_db": {
+      "type": "question",
+      "text": "Does the content already live in a database the workload operates?",
+      "options": [
+        { "label": "Yes", "next": "q_db" },
+        { "label": "No", "next": "r_search_standard" }
+      ]
+    },
+    "q_db": {
+      "type": "question",
+      "text": "Which database holds, or will hold, the records?",
+      "options": [
+        { "label": "Azure Cosmos DB for NoSQL", "next": "r_cosmos" },
+        { "label": "Azure Database for PostgreSQL", "next": "r_postgres" },
+        { "label": "Azure SQL or SQL Server", "next": "r_sql" },
+        { "label": "A MongoDB-compatible database", "next": "r_documentdb" },
+        { "label": "None chosen yet", "next": "q_txn" }
+      ]
+    },
+    "q_txn": {
+      "type": "question",
+      "text": "Must vectors stay transactionally consistent with records that change often?",
+      "help": "Example: a product catalog where a price or stock change must be reflected in the very next search, with no indexing delay.",
+      "options": [
+        { "label": "Yes", "next": "q_model" },
+        { "label": "No, a short indexing delay is acceptable", "next": "r_search_standard" }
+      ]
+    },
+    "q_model": {
+      "type": "question",
+      "text": "What data model fits the records?",
+      "options": [
+        { "label": "Relational, with joins and SQL filters", "next": "r_postgres" },
+        { "label": "Documents, global distribution, elastic scale", "next": "r_cosmos" }
+      ]
+    },
+    "q_fabric": {
+      "type": "question",
+      "text": "What kind of Fabric data is it?",
+      "options": [
+        { "label": "Tables and metrics in a warehouse or lakehouse", "next": "r_fabric_data_agent" },
+        { "label": "Files in OneLake", "next": "r_search_standard" },
+        { "label": "Event or log data in an Eventhouse", "next": "r_eventhouse" }
+      ]
+    },
+    "r_file_search": {
+      "type": "result",
+      "title": "File search in Foundry Agent Service",
+      "summary": "Use the managed file search tool. It chunks, embeds and indexes uploaded files into a vector store with no pipeline to build. In the standard agent setup the vector store lives in your own Azure AI Search service.",
+      "why": [
+        "The content is a small set of files attached to one agent or conversation",
+        "No control over chunking or ranking is required",
+        "It is the fastest route to grounded answers"
+      ],
+      "tradeoffs": [
+        "Limited control of chunking and ranking, and no document-level security",
+        "Files in a project are reachable by anyone who can invoke an agent in that project",
+        "Not available in every Foundry region"
+      ],
+      "watch": [
+        "Check file count and size limits for the service",
+        "Use separate projects where different user groups must not share files",
+        "Move to your own index when you need filters, hybrid tuning or source permissions"
+      ],
+      "alternatives": [
+        { "name": "Azure AI Search index with the AI Search tool", "when": "You need to control the schema, chunking, ranking or access." }
+      ],
+      "links": [
+        { "text": "Vector stores for file search in Foundry Agent Service", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/vector-stores" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_search_standard": {
+      "type": "result",
+      "title": "Azure AI Search on a dedicated tier with hybrid search and semantic ranker",
+      "summary": "Use Azure AI Search (Foundry IQ) as the retrieval layer: indexers or a push pipeline for ingestion, hybrid search, semantic ranking, and optionally a knowledge base for agentic retrieval. Size the tier by vector index size and query load.",
+      "why": [
+        "It is the only Azure option here with hybrid search, semantic reranking and agentic retrieval built in",
+        "Indexers and integrated vectorization cover common Azure and Microsoft 365 sources",
+        "It keeps retrieval independent of any one operational database"
+      ],
+      "tradeoffs": [
+        "A separate service to size, secure and pay for, billed by provisioned search units on dedicated tiers",
+        "The index is a copy, so there is an indexing delay and a sync path to operate",
+        "No built-in cross-region replication. Multi-region means a second service that you keep in sync"
+      ],
+      "watch": [
+        "Vector quota is per partition and differs by tier. Use quantization and reduced dimensions to control size",
+        "Use at least the replica count the service level agreement requires, in a region with availability zones",
+        "Private indexer access to sources uses shared private links, which have tier requirements",
+        "Semantic ranker and agentic retrieval are billed separately from the tier"
+      ],
+      "alternatives": [
+        { "name": "Serverless tier", "when": "Workload is small or spiky and you prefer consumption billing. It has no shared private link and no migration path to or from dedicated tiers." },
+        { "name": "Vector search in the operational database", "when": "Simple similarity over rows that already live there is enough." }
+      ],
+      "links": [
+        { "text": "Choose a service tier for Azure AI Search", "url": "https://learn.microsoft.com/en-us/azure/search/search-sku-tier" },
+        { "text": "Hybrid search", "url": "https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview" },
+        { "text": "Reliability in Azure AI Search", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-ai-search" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_search_acl": {
+      "type": "result",
+      "title": "Azure AI Search with document-level access control",
+      "summary": "Use Azure AI Search and enforce access at query time. For supported sources, ingest permission metadata with the content and query with the user's Entra token. Elsewhere, store group identifiers in a filterable field and apply a security filter.",
+      "why": [
+        "Results must match each user's rights on the source, and the search layer is the place to enforce that",
+        "Native permission enforcement removes custom filter code for supported sources",
+        "The same index can serve all users without duplication"
+      ],
+      "tradeoffs": [
+        "The user's identity must reach the query, which constrains agent and gateway design",
+        "Permission changes in the source take effect only after the next sync",
+        "Native enforcement covers specific sources and API versions. Others need filters you maintain"
+      ],
+      "watch": [
+        "An agent that queries with its own identity bypasses per-user trimming",
+        "Test with users who should see nothing",
+        "Sensitivity label enforcement and some source connectors may still be in preview"
+      ],
+      "alternatives": [
+        { "name": "Remote SharePoint knowledge source (preview)", "when": "Content stays in SharePoint and you want Microsoft 365 permissions honored without indexing a copy." },
+        { "name": "Row-level security in the database", "when": "The content is rows in PostgreSQL or Azure SQL and access rules already exist there." }
+      ],
+      "links": [
+        { "text": "Document-level access control", "url": "https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_search_multitenant": {
+      "type": "result",
+      "title": "Azure AI Search with a deliberate tenancy model",
+      "summary": "Use Azure AI Search and choose the isolation model first: an index per tenant on a high-density tier for many small tenants, a shared index with a mandatory tenant filter for the lowest cost, or a service per tenant for the strongest isolation.",
+      "why": [
+        "Relevance needs hybrid search and reranking, and tenants need isolated content",
+        "Index-per-tenant gives separate schemas and simple deletion",
+        "Tier limits on index count make the model a sizing decision"
+      ],
+      "tradeoffs": [
+        "A shared index is cheapest but one missing filter leaks data across tenants",
+        "Index-per-tenant is bounded by per-tier index limits",
+        "Service-per-tenant multiplies cost and operations"
+      ],
+      "watch": [
+        "Apply the tenant filter in a trusted layer, never from client input",
+        "Plan for noisy neighbors: one tenant's indexing or query load affects others on the same service",
+        "Per-tenant encryption keys or regions usually force a service per tenant",
+        "The high-density tier does not support shared private link, which matters if indexers must reach private sources"
+      ],
+      "alternatives": [
+        { "name": "Azure Cosmos DB for NoSQL with tenant partition keys", "when": "Tenant data already lives there and simple similarity is enough." }
+      ],
+      "links": [
+        { "text": "Design a secure multitenant RAG inferencing solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/secure-multitenant-rag" },
+        { "text": "Service limits in Azure AI Search", "url": "https://learn.microsoft.com/en-us/azure/search/search-limits-quotas-capacity" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_cosmos": {
+      "type": "result",
+      "title": "Vector search in Azure Cosmos DB for NoSQL",
+      "summary": "Store embeddings in the same items as the data and use a DiskANN vector index. Vectors stay consistent with the documents, scale with the container, and inherit its partitioning and global distribution.",
+      "why": [
+        "The records are already in Cosmos DB, so there is no second store or sync pipeline",
+        "Partition keys give natural tenant or user scoping",
+        "Full-text and hybrid search are available alongside vector search"
+      ],
+      "tradeoffs": [
+        "No semantic reranker or agentic retrieval. Relevance tuning is yours",
+        "Vector queries consume request units, so heavy search competes with transactional load",
+        "Vector policy choices are hard to change after the container is created"
+      ],
+      "watch": [
+        "Choose the index type for your scale. Flat indexes suit only small or tightly filtered sets",
+        "Check status and limits of full-text and hybrid search for your account type",
+        "Model request unit cost for search queries before sizing throughput"
+      ],
+      "alternatives": [
+        { "name": "Azure AI Search with a Cosmos DB indexer", "when": "Relevance needs hybrid search with semantic ranking and an indexing delay is acceptable." }
+      ],
+      "links": [
+        { "text": "Vector search in Azure Cosmos DB for NoSQL", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/vector-search" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_postgres": {
+      "type": "result",
+      "title": "Azure Database for PostgreSQL with pgvector and DiskANN",
+      "summary": "Keep vectors in PostgreSQL next to the relational data, using the pgvector extension with a DiskANN index for larger sets. SQL filters, joins and row-level security apply to vector queries.",
+      "why": [
+        "Vectors are transactionally consistent with the rows they describe",
+        "Filtering and joining on relational attributes is first class",
+        "Teams with PostgreSQL skills add no new platform"
+      ],
+      "tradeoffs": [
+        "Index builds and vector queries use the same compute as transactions",
+        "No built-in semantic reranker. Hybrid search is assembled from full-text search and vectors",
+        "Scale is bounded by a single server unless you adopt a distributed option"
+      ],
+      "watch": [
+        "Size memory for the index and test recall with realistic filters",
+        "Use a read replica for heavy search if transactional latency matters",
+        "Check which extensions and index types are available on your server version"
+      ],
+      "alternatives": [
+        { "name": "Azure AI Search", "when": "You need best-in-class relevance or to search across sources beyond this database." }
+      ],
+      "links": [
+        { "text": "DiskANN extension for Azure Database for PostgreSQL", "url": "https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-use-pgdiskann" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sql": {
+      "type": "result",
+      "title": "Native vector type in Azure SQL Database",
+      "summary": "Use the native vector data type and vector index in the SQL Database Engine so embeddings sit beside relational data and inherit its security, backup and high availability.",
+      "why": [
+        "The data and the team's skills are already in SQL",
+        "Row-level security and existing permissions apply to vector queries",
+        "No second store to synchronize"
+      ],
+      "tradeoffs": [
+        "The newest vector features arrive at different times in Azure SQL Database, SQL Managed Instance and SQL Server",
+        "No semantic reranker. Hybrid search combines full-text search and vectors yourself",
+        "Vector workloads compete with transactions for the same resources"
+      ],
+      "watch": [
+        "Confirm the vector index status and the maximum dimensions for your platform and version",
+        "Microsoft's architecture guidance and the SQL documentation have differed on preview status. Check both"
+      ],
+      "alternatives": [
+        { "name": "Azure AI Search with a SQL indexer", "when": "Relevance needs hybrid search with semantic ranking across more than this database." }
+      ],
+      "links": [
+        { "text": "Vector search and vector indexes in the SQL Database Engine", "url": "https://learn.microsoft.com/en-us/sql/sql-server/ai/vectors" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_documentdb": {
+      "type": "result",
+      "title": "Vector search in Azure DocumentDB",
+      "summary": "For MongoDB-compatible workloads, use the integrated vector search in Azure DocumentDB (formerly the vCore-based Azure Cosmos DB for MongoDB), so vectors live in the same collections as the documents.",
+      "why": [
+        "The application already uses MongoDB APIs and drivers",
+        "Vectors and documents stay in one store with one consistency model",
+        "No separate sync pipeline"
+      ],
+      "tradeoffs": [
+        "Cluster-based capacity that you size, not request-based elasticity",
+        "No semantic reranker or agentic retrieval"
+      ],
+      "watch": [
+        "Index type availability depends on cluster tier",
+        "Do not confuse it with the request-unit based Azure Cosmos DB for MongoDB, which is a different service"
+      ],
+      "alternatives": [
+        { "name": "Azure Cosmos DB for NoSQL", "when": "You are starting fresh and want elastic, globally distributed scale." },
+        { "name": "Azure AI Search", "when": "Relevance needs hybrid search with semantic ranking." }
+      ],
+      "links": [
+        { "text": "Vector search in Azure DocumentDB", "url": "https://learn.microsoft.com/en-us/azure/documentdb/vector-search" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_redis": {
+      "type": "result",
+      "title": "Azure Managed Redis",
+      "summary": "Use Azure Managed Redis for semantic caching of model responses and for low-latency, short-lived vector lookups such as session memory. It is a cache, not the system of record for a knowledge base.",
+      "why": [
+        "In-memory vector search gives the lowest lookup latency",
+        "Time-to-live expiry suits cached responses and session data",
+        "API Management semantic caching policies use a Redis-compatible cache"
+      ],
+      "tradeoffs": [
+        "Memory-priced, so large corpora are expensive",
+        "A semantic cache can return an answer generated for a different user or context if scoped badly",
+        "Not a durable knowledge store"
+      ],
+      "watch": [
+        "Azure Cache for Redis is being retired in stages. Use Azure Managed Redis for new designs",
+        "Vector search comes from the search module, which must be enabled when the cache is created and is not available on every tier",
+        "Partition cache keys by user, tenant or permission set"
+      ],
+      "alternatives": [
+        { "name": "Prompt caching", "when": "The saving you want is on repeated prompt prefixes, not repeated questions." },
+        { "name": "Azure Cosmos DB for NoSQL", "when": "Conversation history or memory must be durable." }
+      ],
+      "links": [
+        { "text": "Vector similarity search in Azure Managed Redis", "url": "https://learn.microsoft.com/en-us/azure/redis/overview-vector-similarity" },
+        { "text": "Azure Cache for Redis retirement FAQ", "url": "https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_fabric_data_agent": {
+      "type": "result",
+      "title": "Fabric data agent, not a vector store",
+      "summary": "For questions over tables and metrics, use a Fabric data agent that turns the question into a query against the warehouse, lakehouse or semantic model. Embedding tabular data gives wrong answers for anything that needs aggregation.",
+      "why": [
+        "The questions are analytical and need exact numbers",
+        "The data agent queries governed Fabric data with the user's permissions",
+        "No copy of the data is created"
+      ],
+      "tradeoffs": [
+        "Requires Fabric capacity and well-described data",
+        "Generated queries can be slow or wrong on poorly modeled data"
+      ],
+      "watch": [
+        "From Foundry agents, connect through the Fabric IQ tool. The older Fabric data agent tool is deprecated",
+        "Evaluate with questions that have known answers"
+      ],
+      "alternatives": [
+        { "name": "A tool that calls a governed API or stored query", "when": "The set of questions is known and you want deterministic queries." }
+      ],
+      "links": [
+        { "text": "Fabric data agent concepts", "url": "https://learn.microsoft.com/en-us/fabric/data-science/concept-data-agent" }
+      ],
+      "guide": "analytics"
+    },
+    "r_eventhouse": {
+      "type": "result",
+      "title": "Vector search in a Fabric Eventhouse",
+      "summary": "For embeddings over event, log or telemetry data that already lands in an Eventhouse, store vectors there and query with similarity functions alongside time-series filters.",
+      "why": [
+        "The data is already in the Eventhouse and is queried with time and dimension filters",
+        "It handles very large append-only volumes",
+        "No second store to feed"
+      ],
+      "tradeoffs": [
+        "Similarity is computed in the query language without an approximate vector index, so it suits analysis more than interactive retrieval",
+        "No hybrid search with semantic reranking"
+      ],
+      "watch": [
+        "Check query concurrency and latency against the interactive needs of the application"
+      ],
+      "alternatives": [
+        { "name": "Azure AI Search", "when": "An application needs low-latency retrieval with relevance tuning over a curated subset." }
+      ],
+      "links": [
+        { "text": "Vector databases in Fabric Real-Time Intelligence", "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/vector-database" }
+      ],
+      "guide": "analytics"
+    }
+  },
+  "sources": [
+    { "text": "Choose an Azure service for vector search", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/vector-search" },
+    { "text": "RAG information retrieval phase", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-information-retrieval" },
+    { "text": "Design a secure multitenant RAG inferencing solution", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/secure-multitenant-rag" },
+    { "text": "Choose a service tier for Azure AI Search", "url": "https://learn.microsoft.com/en-us/azure/search/search-sku-tier" },
+    { "text": "Document-level access control in Azure AI Search", "url": "https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview" }
+  ]
+}

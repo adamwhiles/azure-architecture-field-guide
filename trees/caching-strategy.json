@@ -1,0 +1,471 @@
+{
+  "id": "caching-strategy",
+  "title": "Choose a caching layer",
+  "category": "performance",
+  "summary": "Decide where to cache, and with which product: edge, gateway, in-memory, Azure Managed Redis tier, replica or materialized view, or a semantic cache.",
+  "intro": "Use this tree when a design adds a cache, or should. The right layer depends on what is being cached, who may see it, how stale it may be and where the readers are. Cache as close to the consumer as correctness allows, and decide how each entry is invalidated before choosing a product. You need the content type, the read to write ratio, the staleness tolerance and the user geography.",
+  "assumptions": [
+    "The slow path has been measured. Caching hides a slow query but does not fix it.",
+    "Every cached item has an owner for invalidation and a time to live.",
+    "New Redis deployments use Azure Managed Redis. Azure Cache for Redis Basic, Standard and Premium retire on September 30, 2028, and the Enterprise tiers on March 31, 2027."
+  ],
+  "start": "q_content",
+  "nodes": {
+    "q_content": {
+      "type": "question",
+      "text": "What do you want to cache?",
+      "options": [
+        { "label": "Static assets or public pages", "next": "q_geo" },
+        { "label": "API responses shared across users", "next": "q_staleness_shared" },
+        { "label": "Per-user or session data", "next": "q_session" },
+        { "label": "Expensive query or aggregate results", "next": "q_query" },
+        { "label": "LLM prompts and completions", "next": "r_semantic_cache" }
+      ]
+    },
+    "q_geo": {
+      "type": "question",
+      "text": "Are the users spread across regions or on the public internet?",
+      "options": [
+        { "label": "Yes, distributed or internet users", "next": "r_frontdoor_edge" },
+        { "label": "No, internal users near the region", "next": "r_client_headers" }
+      ]
+    },
+    "q_staleness_shared": {
+      "type": "question",
+      "text": "Can the shared response be stale for a fixed, short time?",
+      "help": "If the answer depends on who asks, on permissions or on data that must be current, treat it as not tolerant.",
+      "options": [
+        { "label": "Yes, seconds to minutes is fine", "next": "q_gateway" },
+        { "label": "No, it must reflect writes at once", "next": "q_invalidation" }
+      ]
+    },
+    "q_invalidation": {
+      "type": "question",
+      "text": "Can the code that writes the data also update or evict the cached copy reliably?",
+      "help": "Explicit invalidation works when all writes pass through code you control. It fails when other systems write to the store directly.",
+      "options": [
+        { "label": "Yes, all writes go through our code", "next": "q_redis_tier" },
+        { "label": "No", "next": "r_dont_cache" }
+      ]
+    },
+    "q_gateway": {
+      "type": "question",
+      "text": "Is the response identical for every caller of the same URL, and is the API behind a gateway?",
+      "options": [
+        { "label": "Yes, behind API Management", "next": "r_apim_cache" },
+        { "label": "Yes, public and behind Front Door", "next": "r_frontdoor_edge" },
+        { "label": "No, it varies or has no gateway", "next": "q_instances" }
+      ]
+    },
+    "q_instances": {
+      "type": "question",
+      "text": "Does the application run on more than one instance, or scale out?",
+      "options": [
+        { "label": "Yes, several instances", "next": "q_redis_tier" },
+        { "label": "No, or the data is small reference data", "next": "r_in_memory" }
+      ]
+    },
+    "q_session": {
+      "type": "question",
+      "text": "What kind of per-user data is it?",
+      "options": [
+        { "label": "Session state, carts, user profile reads", "next": "q_redis_tier" },
+        { "label": "Tokens, permissions or access decisions", "next": "r_security_sensitive" }
+      ]
+    },
+    "q_query": {
+      "type": "question",
+      "text": "How is the expensive result used?",
+      "options": [
+        { "label": "Dashboards and lists, minutes old is fine", "next": "r_materialized_view" },
+        { "label": "Current data, reads swamp the primary", "next": "r_read_replica" },
+        { "label": "Repeated Cosmos DB point reads or queries", "next": "r_cosmos_integrated_cache" },
+        { "label": "The same key looked up many times", "next": "q_redis_tier" }
+      ]
+    },
+    "q_redis_tier": {
+      "type": "question",
+      "text": "A distributed cache fits. What dominates the Redis workload?",
+      "help": "All Azure Managed Redis tiers run the same software. The tier sets the ratio of memory to vCPU and whether flash storage is used.",
+      "options": [
+        { "label": "General caching and sessions", "next": "r_amr_balanced" },
+        { "label": "Very high throughput, lowest latency", "next": "r_amr_compute" },
+        { "label": "Large data, modest throughput", "next": "r_amr_memory" },
+        { "label": "Very large data, slower access is fine", "next": "r_amr_flash" }
+      ]
+    },
+    "r_frontdoor_edge": {
+      "type": "result",
+      "title": "Edge cache with Azure Front Door",
+      "summary": "Cache static and public content at Front Door points of presence, close to users, and send only cache misses and dynamic requests to the origin.",
+      "why": [
+        "Content is the same for everyone, so it can be served from the edge without touching the origin",
+        "Distant users get the largest gain because the round trip to the region is removed",
+        "Origin load and origin egress fall with every cache hit"
+      ],
+      "tradeoffs": [
+        "A cached copy can outlive a change at the origin until it expires or is purged",
+        "Front Door has a base fee per profile plus request and data transfer charges",
+        "Content that was retracted or reclassified can keep being served from cache"
+      ],
+      "watch": [
+        "Set cache-control headers at the origin. Without a directive, Front Door picks a cache duration of one to three days",
+        "Choose the query string behavior deliberately, or unique query strings will defeat the cache",
+        "Never cache responses that carry personal data or depend on authorization",
+        "Version asset file names so that deployments do not depend on purge",
+        "Use Front Door Standard or Premium. Front Door (classic) retires on March 31, 2027 and Azure CDN Standard from Microsoft (classic) on September 30, 2027"
+      ],
+      "alternatives": [
+        { "name": "Static website on Blob Storage behind Front Door", "when": "The whole site is static and needs no application server." }
+      ],
+      "links": [
+        { "text": "Caching with Azure Front Door", "url": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-caching" }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_client_headers": {
+      "type": "result",
+      "title": "Browser and client caching with correct headers",
+      "summary": "For users near the region, set cache-control and validation headers so that browsers and clients keep static content, and add application output caching for rendered pages. An edge service adds little here.",
+      "why": [
+        "The cheapest cache is the one the client already has",
+        "No extra component to run or pay for"
+      ],
+      "tradeoffs": [
+        "You cannot purge a browser cache. A wrong long expiry stays wrong",
+        "First visit and new devices still hit the origin"
+      ],
+      "watch": [
+        "Fingerprint file names and use long expiry on them, with short or no caching on the HTML that references them",
+        "Mark user-specific responses private or no-store",
+        "Output caching on several instances needs a shared store or each instance rebuilds its own copy"
+      ],
+      "alternatives": [
+        { "name": "Front Door edge cache", "when": "Users move outside the region or the site becomes public." }
+      ],
+      "links": [
+        { "text": "Caching guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/caching" }
+      ],
+      "guide": "performance"
+    },
+    "r_apim_cache": {
+      "type": "result",
+      "title": "Response caching in API Management",
+      "summary": "Cache whole responses at the gateway with the cache-lookup and cache-store policies, so the backend is not called for repeated identical requests.",
+      "why": [
+        "No backend code change. Caching is a policy on the operation",
+        "The backend sees less load and callers get a faster response"
+      ],
+      "tradeoffs": [
+        "The built-in cache is volatile and sized by tier, and it is not available in the Consumption tier",
+        "Entries expire by duration. There is no automatic invalidation on backend writes",
+        "Vary-by settings must be right or callers see each other's data"
+      ],
+      "watch": [
+        "Vary by the headers and query parameters that change the response, including authorization where relevant",
+        "Use an external Redis-compatible cache such as Azure Managed Redis when you need a larger or shared cache, or run the Consumption tier",
+        "Cache only idempotent read operations"
+      ],
+      "alternatives": [
+        { "name": "Application-level cache-aside", "when": "Only part of the response is cacheable, or invalidation must follow writes." }
+      ],
+      "links": [
+        { "text": "Add caching to improve performance in Azure API Management", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-cache" },
+        { "text": "Feature-based comparison of the API Management tiers", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-features" }
+      ],
+      "guide": "integration"
+    },
+    "r_in_memory": {
+      "type": "result",
+      "title": "In-process memory cache",
+      "summary": "Keep small, slow-changing data in the application's own memory with a time to live. It is the fastest cache and needs no extra service.",
+      "why": [
+        "No network hop and no serialization",
+        "Reference data and configuration change rarely and fit in memory"
+      ],
+      "tradeoffs": [
+        "Each instance has its own copy, so instances can disagree until entries expire",
+        "The cache is lost on restart and rebuilt under load",
+        "Memory used for cache is not available for requests"
+      ],
+      "watch": [
+        "Bound the size. An unbounded cache is a memory leak",
+        "Guard against many requests rebuilding the same entry at once",
+        "Do not use it for session state on a scaled-out tier"
+      ],
+      "alternatives": [
+        { "name": "Two-level cache", "when": "You scale out later: a short-lived local cache in front of Azure Managed Redis." }
+      ],
+      "links": [
+        { "text": "Caching guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/caching" }
+      ],
+      "guide": "performance"
+    },
+    "r_dont_cache": {
+      "type": "result",
+      "title": "Do not cache this: make the source fast enough",
+      "summary": "Data that must be current and cannot be reliably invalidated should not be cached. Fix the read path instead: indexes, a narrower query, a read replica with acceptable lag, or a better-suited store.",
+      "why": [
+        "A cache that cannot be invalidated will serve wrong answers",
+        "Correctness problems from stale data cost more than the latency saved"
+      ],
+      "tradeoffs": [
+        "Every read reaches the data store, so it must be sized for the full read load",
+        "The fix may be a data model change, not a configuration change"
+      ],
+      "watch": [
+        "Check whether the requirement really is zero staleness. A few seconds is often acceptable once someone asks",
+        "Balances, stock levels, permissions and anything used to authorize an action are the usual cases"
+      ],
+      "alternatives": [
+        { "name": "Event-driven invalidation", "when": "The source can publish change events, for example through a change feed, that evict cache entries." }
+      ],
+      "links": [
+        { "text": "No Caching antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/no-caching/" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_security_sensitive": {
+      "type": "result",
+      "title": "Short-lived, private cache for security state",
+      "summary": "Cache tokens and authorization results only in process or in a private store, with a time to live no longer than the revocation delay the business accepts. Never cache them at an edge or shared gateway.",
+      "why": [
+        "A cached access decision keeps granting access after it is revoked",
+        "Tokens in a shared cache widen the impact of a cache compromise"
+      ],
+      "tradeoffs": [
+        "Short expiry means more calls to the identity provider or policy store",
+        "Revocation is delayed by up to the time to live"
+      ],
+      "watch": [
+        "Use the identity library's token cache rather than writing your own",
+        "Key entries by user and tenant so that one user never receives another's result",
+        "Encrypt in transit and restrict network access to any shared cache holding session data"
+      ],
+      "alternatives": [
+        { "name": "No cache with a faster policy check", "when": "Revocation must take effect immediately." }
+      ],
+      "links": [
+        { "text": "Performance Efficiency tradeoffs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/tradeoffs" }
+      ],
+      "guide": "security"
+    },
+    "r_materialized_view": {
+      "type": "result",
+      "title": "Materialized view or precomputed read model",
+      "summary": "Compute the result ahead of time and store it in the shape the reader needs, refreshed on a schedule or from change events. Use it for dashboards, lists and aggregates.",
+      "why": [
+        "The expensive work happens once per refresh, not once per read",
+        "The read becomes a simple lookup with predictable latency"
+      ],
+      "tradeoffs": [
+        "The view is stale between refreshes and has no built-in expiry",
+        "More storage, and a refresh pipeline that can fail silently",
+        "Two representations of the data to keep in step"
+      ],
+      "watch": [
+        "Monitor refresh lag and show the data's age to users where it matters",
+        "Cosmos DB global secondary indexes and database indexed views can maintain the view for you",
+        "Pair with CQRS only when the read and write models really differ"
+      ],
+      "alternatives": [
+        { "name": "Redis cache-aside", "when": "Results are keyed lookups that can be computed on first request." }
+      ],
+      "links": [
+        { "text": "Materialized View pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/materialized-view" },
+        { "text": "CQRS pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs" }
+      ],
+      "guide": "patterns"
+    },
+    "r_read_replica": {
+      "type": "result",
+      "title": "Read replica",
+      "summary": "Route read-only queries to a database replica so the primary serves writes. This is not a cache: data is current to within replication lag and every query still runs.",
+      "why": [
+        "Data must be near current, which rules out long-lived cache entries",
+        "Read volume, not query cost, is the problem"
+      ],
+      "tradeoffs": [
+        "Each replica is billed as another database",
+        "Asynchronous replicas can return slightly old data",
+        "Connection routing must separate reads from writes"
+      ],
+      "watch": [
+        "Slow queries stay slow on a replica. Fix them first",
+        "Keep read-after-write flows on the primary",
+        "Alert on replication lag"
+      ],
+      "alternatives": [
+        { "name": "Short time-to-live Redis cache", "when": "A few seconds of staleness is acceptable and reads repeat." }
+      ],
+      "links": [
+        { "text": "Read queries on replicas in Azure SQL", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/read-scale-out" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_cosmos_integrated_cache": {
+      "type": "result",
+      "title": "Cosmos DB integrated cache",
+      "summary": "Route read requests through a Cosmos DB dedicated gateway to use the integrated cache. Repeated point reads and queries served from the cache are charged zero request units.",
+      "why": [
+        "No separate cache service or cache-aside code",
+        "Cuts request unit consumption for read-heavy, repetitive workloads"
+      ],
+      "tradeoffs": [
+        "Works only for reads at session or eventual consistency",
+        "The dedicated gateway is provisioned compute with its own cost",
+        "Requires gateway connection mode for the cached requests, which adds a hop compared with direct mode"
+      ],
+      "watch": [
+        "Set the staleness window per request to what the reader tolerates",
+        "Size the dedicated gateway for the cached data volume and request rate",
+        "It does not help write-heavy or unique-query workloads"
+      ],
+      "alternatives": [
+        { "name": "Azure Managed Redis", "when": "The cache must also serve data from other stores or needs data structures beyond key lookups." }
+      ],
+      "links": [
+        { "text": "Azure Cosmos DB integrated cache", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/integrated-cache" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_semantic_cache": {
+      "type": "result",
+      "title": "Semantic cache at the AI gateway",
+      "summary": "Cache completions keyed by the meaning of the prompt, using the API Management semantic caching policies backed by Azure Managed Redis with the search module and an embeddings deployment. Similar prompts get the stored answer without a model call.",
+      "why": [
+        "Model calls are the slowest and most expensive hop in most AI request paths",
+        "Users phrase the same question in different ways, which an exact-match cache misses"
+      ],
+      "tradeoffs": [
+        "A similar prompt is not the same prompt. Too loose a threshold returns wrong answers",
+        "Every request pays for an embedding call and a vector lookup",
+        "Cached answers ignore changes in grounding data until they expire"
+      ],
+      "watch": [
+        "Partition the cache by user, tenant or role wherever answers depend on what the caller may see",
+        "Do not cache responses from tools or agents that take actions",
+        "The cache needs Azure Managed Redis with RediSearch, which cannot use the OSS clustering policy",
+        "Model prompt caching is a different feature: it discounts repeated prompt prefixes inside the model service"
+      ],
+      "alternatives": [
+        { "name": "Exact-match response cache", "when": "Prompts are generated by code and repeat exactly." }
+      ],
+      "links": [
+        { "text": "Enable semantic caching for LLM APIs in Azure API Management", "url": "https://learn.microsoft.com/en-us/azure/api-management/azure-openai-enable-semantic-caching" }
+      ],
+      "guide": "ai-architecture"
+    },
+    "r_amr_balanced": {
+      "type": "result",
+      "title": "Azure Managed Redis, Balanced tier, cache-aside",
+      "summary": "Use the Balanced tier with the cache-aside pattern for general application caching and session state. It is the default starting point for standard workloads.",
+      "why": [
+        "A four to one ratio of memory to vCPU suits mixed read and write caching",
+        "Shared by all application instances, so entries are consistent across a scaled-out tier",
+        "Nodes are spread across availability zones by default in regions that have them"
+      ],
+      "tradeoffs": [
+        "A network hop and serialization on every cache call",
+        "High availability doubles the node count and the cost",
+        "The application owns invalidation and must handle the cache being unavailable"
+      ],
+      "watch": [
+        "Treat the cache as disposable. The system must work, more slowly, when it is empty",
+        "Set a time to live on every key and an eviction policy",
+        "Reuse one connection multiplexer per process. Creating clients per request exhausts connections",
+        "Keep high availability on for session state, where loss logs users out"
+      ],
+      "alternatives": [
+        { "name": "Memory Optimized tier", "when": "The data is large and request rate is low, or for dev and test." }
+      ],
+      "links": [
+        { "text": "What is Azure Managed Redis?", "url": "https://learn.microsoft.com/en-us/azure/redis/overview" },
+        { "text": "Cache-Aside pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_amr_compute": {
+      "type": "result",
+      "title": "Azure Managed Redis, Compute Optimized tier",
+      "summary": "Use the Compute Optimized tier when throughput and tail latency matter most, such as rate limiting, leaderboards, real-time counters and very hot key lookups.",
+      "why": [
+        "A two to one ratio of memory to vCPU gives the most processing power per GB",
+        "Built for maximum throughput"
+      ],
+      "tradeoffs": [
+        "Most expensive per GB of cache",
+        "Overkill for ordinary page and object caching"
+      ],
+      "watch": [
+        "Check client-side causes of latency first: connection reuse, large values, synchronous calls",
+        "Place the cache in the same region as the callers, and use active geo-replication only when several regions write",
+        "Choose the clustering policy before creation. It affects client compatibility and module support"
+      ],
+      "alternatives": [
+        { "name": "Balanced tier, scaled up", "when": "Throughput need is moderate and cost matters." }
+      ],
+      "links": [
+        { "text": "What is Azure Managed Redis?", "url": "https://learn.microsoft.com/en-us/azure/redis/overview" },
+        { "text": "Azure Managed Redis architecture", "url": "https://learn.microsoft.com/en-us/azure/redis/architecture" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_amr_memory": {
+      "type": "result",
+      "title": "Azure Managed Redis, Memory Optimized tier",
+      "summary": "Use the Memory Optimized tier when the dataset is large and the request rate modest, and for development and test.",
+      "why": [
+        "An eight to one ratio of memory to vCPU gives the lowest cost per GB held in memory",
+        "Throughput is not the constraint"
+      ],
+      "tradeoffs": [
+        "Less CPU per GB, so latency rises sooner under heavy request rates",
+        "Not the tier for write-heavy or compute-heavy commands"
+      ],
+      "watch": [
+        "Watch server load as well as memory. Move to Balanced if CPU becomes the limit",
+        "Ask whether all of this data needs to be in a cache. Large caches often hold data nobody reads"
+      ],
+      "alternatives": [
+        { "name": "Flash Optimized tier", "when": "The dataset is larger still and slower access to cold keys is acceptable." }
+      ],
+      "links": [
+        { "text": "What is Azure Managed Redis?", "url": "https://learn.microsoft.com/en-us/azure/redis/overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_amr_flash": {
+      "type": "result",
+      "title": "Azure Managed Redis, Flash Optimized tier",
+      "summary": "Use the Flash Optimized tier for very large datasets where hot keys stay in memory and the rest sits on NVMe flash. Check its current availability before designing on it.",
+      "why": [
+        "Flash storage lowers the cost per GB well below all-memory tiers",
+        "Access patterns have a hot subset and a long cold tail"
+      ],
+      "tradeoffs": [
+        "Reads of keys on flash are slower than reads from memory",
+        "Active geo-replication and the search module are not supported on this tier"
+      ],
+      "watch": [
+        "The pricing page marks Flash Optimized sizes as preview. Confirm status for your region",
+        "Not suitable for a semantic or vector cache, which needs the search module",
+        "Consider whether a database or blob store is the better home for data this large and this cold"
+      ],
+      "alternatives": [
+        { "name": "Memory Optimized tier", "when": "You need geo-replication, search, or consistent memory-speed access." }
+      ],
+      "links": [
+        { "text": "What is Azure Managed Redis?", "url": "https://learn.microsoft.com/en-us/azure/redis/overview" }
+      ],
+      "guide": "data-stores"
+    }
+  },
+  "sources": [
+    { "text": "Caching guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/caching" },
+    { "text": "Cache-Aside pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside" },
+    { "text": "What is Azure Managed Redis?", "url": "https://learn.microsoft.com/en-us/azure/redis/overview" },
+    { "text": "Azure Cache for Redis retirement FAQ", "url": "https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq" },
+    { "text": "Caching with Azure Front Door", "url": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-caching" }
+  ]
+}

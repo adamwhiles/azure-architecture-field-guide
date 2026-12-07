@@ -1,0 +1,485 @@
+{
+  "id": "ai-agent-orchestration",
+  "title": "Choose an agent pattern and platform",
+  "category": "ai",
+  "summary": "Single model call, workflow, single agent or a multi-agent pattern, and whether to build it in Copilot Studio, Foundry Agent Service or your own code.",
+  "intro": "Use this tree when a design proposes an agent or a multi-agent system. It first tests whether an agent is needed at all, following Microsoft's guidance to use the lowest level of complexity that reliably meets the requirement, then picks a platform or an orchestration pattern. Know how deterministic the task is, how many domains and tools it spans, and who will build and operate it.",
+  "assumptions": [
+    "The model itself is already chosen. See the model selection tree.",
+    "Foundry workflows, the visual multi-agent designer in Foundry Agent Service (preview), had a retirement date of 1 December 2026 and is not recommended here.",
+    "Multi-agent patterns are shown as implemented in code with Microsoft Agent Framework or a comparable framework."
+  ],
+  "start": "q_steps",
+  "nodes": {
+    "q_steps": {
+      "type": "question",
+      "text": "How is the work structured?",
+      "help": "Ask whether you could draw the flowchart today. If you can, the steps are known in advance even if some of them need a model.",
+      "options": [
+        { "label": "One step: classify, extract, summarize, answer", "next": "r_single_call" },
+        { "label": "Several steps, known in advance", "next": "q_wf_platform" },
+        { "label": "Next step depends on what is found", "next": "q_domains" }
+      ]
+    },
+    "q_wf_platform": {
+      "type": "question",
+      "text": "Who builds and runs the workflow, and what does it mostly do?",
+      "options": [
+        { "label": "Integration team, connectors and approvals", "next": "r_logic_apps" },
+        { "label": "Developers, code-first, long waits or checkpoints", "next": "r_af_workflow" },
+        { "label": "Business makers on Power Platform", "next": "r_copilot_studio" }
+      ]
+    },
+    "q_domains": {
+      "type": "question",
+      "text": "Does the work cross security boundaries, owning teams or clearly separate domains of expertise?",
+      "help": "A large tool list alone is not a reason. Group tools or use tool search first. Separate identities, separate release cycles or genuinely independent subtasks are reasons.",
+      "options": [
+        { "label": "No, one domain and a modest tool set", "next": "q_single_platform" },
+        { "label": "Yes", "next": "q_pattern" }
+      ]
+    },
+    "q_single_platform": {
+      "type": "question",
+      "text": "Who builds the agent and where do users meet it?",
+      "options": [
+        { "label": "Makers. Users are in Teams or Microsoft 365", "next": "q_m365_only" },
+        { "label": "Developers. A custom app, API or channel", "next": "q_custom_code" }
+      ]
+    },
+    "q_m365_only": {
+      "type": "question",
+      "text": "Is Microsoft 365 Copilot's own orchestrator enough: scoped knowledge and a few actions for licensed users?",
+      "help": "Choose no if you need autonomous or proactive runs, channels outside Microsoft 365, your own model, or multi-step logic with connectors.",
+      "options": [
+        { "label": "Yes", "next": "r_declarative" },
+        { "label": "No", "next": "r_copilot_studio" }
+      ]
+    },
+    "q_custom_code": {
+      "type": "question",
+      "text": "Do you need to control the agent loop in code?",
+      "help": "Examples: custom retrieval queries, your own state handling, a specific framework, non-standard protocols or deterministic steps mixed into the loop.",
+      "options": [
+        { "label": "No, instructions plus tools are enough", "next": "r_prompt_agent" },
+        { "label": "Yes", "next": "q_host" }
+      ]
+    },
+    "q_host": {
+      "type": "question",
+      "text": "Do you want Foundry to host the agent code, or must it run on compute you operate?",
+      "help": "Own compute is usually driven by an existing platform, network constraints, regions, release strategies such as traffic splitting, or GPU and sidecar needs.",
+      "options": [
+        { "label": "Foundry can host it", "next": "r_hosted_agent" },
+        { "label": "It must run on our compute", "next": "r_self_hosted" }
+      ]
+    },
+    "q_pattern": {
+      "type": "question",
+      "text": "How do the specialists need to work together?",
+      "options": [
+        { "label": "Fixed order, each builds on the last", "next": "r_sequential" },
+        { "label": "Independent analyses in parallel", "next": "r_concurrent" },
+        { "label": "Route to one specialist as the need emerges", "next": "r_handoff" },
+        { "label": "One produces, another checks against criteria", "next": "r_maker_checker" },
+        { "label": "Open-ended problem with no known plan", "next": "q_magentic_tolerance" }
+      ]
+    },
+    "q_magentic_tolerance": {
+      "type": "question",
+      "text": "Can the workload tolerate long, variable run times and unpredictable cost, with a plan a person can review?",
+      "options": [
+        { "label": "Yes", "next": "r_magentic" },
+        { "label": "No", "next": "r_rescope" }
+      ]
+    },
+    "r_single_call": {
+      "type": "result",
+      "title": "A single model call, no agent",
+      "summary": "Call the model once with a well-engineered prompt, retrieved context if needed, and structured output. If prompt engineering solves the problem, an agent adds cost and unpredictability for nothing.",
+      "why": [
+        "The task is one step with no tool loop",
+        "One call is the cheapest, fastest and most testable option",
+        "Input and output pairs make regression testing simple"
+      ],
+      "tradeoffs": [
+        "No ability to look things up or act mid-task beyond what you put in the prompt",
+        "Your code owns any follow-up logic"
+      ],
+      "watch": [
+        "Use structured outputs so downstream code can rely on the result",
+        "Add retrieval before the call if the gap is knowledge"
+      ],
+      "alternatives": [
+        { "name": "Single agent with tools", "when": "The model needs to decide at run time which lookups or actions to perform." }
+      ],
+      "links": [
+        { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_logic_apps": {
+      "type": "result",
+      "title": "Azure Logic Apps workflow with model or agent steps",
+      "summary": "Build the process as a Logic Apps workflow and call a model, or use an agent loop action, only where language understanding is needed. Connectors, approvals and run history come from the platform.",
+      "why": [
+        "The steps are known, and most of the work is integration with other systems",
+        "Built-in connectors and approval actions cover human sign-off",
+        "Every run has an inspectable history, which helps audit"
+      ],
+      "tradeoffs": [
+        "Not a conversational front end",
+        "Complex reasoning inside the designer is awkward compared with code",
+        "Agent loop support differs between the Standard and Consumption plans"
+      ],
+      "watch": [
+        "Connector identities are often broad. Scope each connection to least privilege",
+        "Check the status of agent workflow features on your plan",
+        "Private networking needs the Standard plan with virtual network integration"
+      ],
+      "alternatives": [
+        { "name": "Agent Framework workflow", "when": "Developers want the process in code with tests and source control." },
+        { "name": "Copilot Studio agent flows", "when": "Makers own the process on Power Platform." }
+      ],
+      "links": [
+        { "text": "Agent workflows in Azure Logic Apps", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/agent-workflows-concepts" }
+      ],
+      "guide": "integration"
+    },
+    "r_af_workflow": {
+      "type": "result",
+      "title": "Agent Framework workflow with durable execution",
+      "summary": "Write the process as a Microsoft Agent Framework workflow: explicit graph, model or agent steps where needed, checkpoints between steps. Add the Durable Task extension when it must wait hours or days for people or systems.",
+      "why": [
+        "Control flow is known, so code should own it and the model should own only bounded steps",
+        "Checkpoints let a run resume after failure or after a human response",
+        "Code-first means unit tests, reviews and pipelines"
+      ],
+      "tradeoffs": [
+        "You build integrations that a connector platform would give you",
+        "Some hosting and durable packages are still prerelease",
+        "You operate the compute unless you deploy it as a Foundry hosted agent"
+      ],
+      "watch": [
+        "Checkpointing does not make tool side effects exactly-once. Make tools idempotent",
+        "Decide where state is stored and how long it is retained",
+        "Check package status for the features you depend on"
+      ],
+      "alternatives": [
+        { "name": "Durable Functions without an agent framework", "when": "Model steps are simple calls and you only need durable orchestration." },
+        { "name": "LangGraph", "when": "The team already works in that ecosystem." }
+      ],
+      "links": [
+        { "text": "Microsoft Agent Framework overview", "url": "https://learn.microsoft.com/en-us/agent-framework/overview/" },
+        { "text": "Durable Task extension for Microsoft Agent Framework", "url": "https://learn.microsoft.com/en-us/azure/durable-task/sdks/durable-agents-microsoft-agent-framework" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_copilot_studio": {
+      "type": "result",
+      "title": "Copilot Studio agent",
+      "summary": "Build a low-code agent in Copilot Studio with generative orchestration, connectors, knowledge sources and agent flows, published to Teams, Microsoft 365 Copilot or the web, and governed through Power Platform.",
+      "why": [
+        "Makers own the solution and delivery speed matters",
+        "Connectors and built-in channels remove most integration and hosting work",
+        "Environments and data policies give central governance"
+      ],
+      "tradeoffs": [
+        "You configure the orchestrator. You do not program it",
+        "Consumption is metered in Copilot Credits, and autonomous runs can consume quickly",
+        "Per-environment request quotas and limited depth of evaluation and release control"
+      ],
+      "watch": [
+        "Do not build in the default environment. Use a governed environment with a data policy",
+        "Outbound calls to private resources need Power Platform virtual network support",
+        "Split into connected agents once one agent has several dozen tools to choose from"
+      ],
+      "alternatives": [
+        { "name": "Foundry Agent Service", "when": "Developers need code-first control, Azure networking or deeper evaluation." },
+        { "name": "Declarative agent", "when": "Scoped knowledge and a few actions inside Microsoft 365 Copilot are enough." }
+      ],
+      "links": [
+        { "text": "Microsoft Copilot Studio overview", "url": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/fundamentals-what-is-copilot-studio" },
+        { "text": "Copilot Studio security and governance", "url": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/security-and-governance" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_declarative": {
+      "type": "result",
+      "title": "Declarative agent for Microsoft 365 Copilot",
+      "summary": "Extend Microsoft 365 Copilot with a declarative agent: instructions, scoped knowledge and actions running on Copilot's orchestrator and models. Nothing to host, and it inherits Microsoft 365 security and compliance.",
+      "why": [
+        "Users already work in Microsoft 365 and the need is scoped knowledge plus a few actions",
+        "No orchestration, model or hosting to operate",
+        "Compliance posture is inherited from Microsoft 365"
+      ],
+      "tradeoffs": [
+        "No control over the orchestrator or model",
+        "No proactive or autonomous behavior",
+        "Available only inside Microsoft 365 apps and dependent on user licensing"
+      ],
+      "watch": [
+        "Oversharing in SharePoint becomes visible through the agent. Fix permissions first",
+        "Check access-control mapping for any indexed Copilot connector"
+      ],
+      "alternatives": [
+        { "name": "Custom engine agent", "when": "You need your own model or orchestration, proactive messaging or channels outside Microsoft 365." }
+      ],
+      "links": [
+        { "text": "Microsoft 365 Copilot extensibility overview", "url": "https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/overview" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_prompt_agent": {
+      "type": "result",
+      "title": "Foundry Agent Service prompt agent",
+      "summary": "Define a single agent as configuration in Foundry Agent Service: instructions, a model deployment and tools. Foundry runs the loop, stores conversations and gives the agent its own Entra identity.",
+      "why": [
+        "One domain and a modest tool set, which Microsoft describes as often the right default",
+        "No orchestration code to write or host",
+        "Versioned agents, tracing and evaluation are built in"
+      ],
+      "tradeoffs": [
+        "You do not control the loop or the queries the agent sends to tools",
+        "Tool availability varies by region and model",
+        "Basic setup stores state in Microsoft-managed storage. Standard setup adds resources you run"
+      ],
+      "watch": [
+        "Choose basic or standard setup before creating the project. It cannot be changed afterwards",
+        "Keep the tool count low and write precise tool descriptions",
+        "Set approval for tools that change data",
+        "Do not build on the classic agents API, which retires on 31 March 2027"
+      ],
+      "alternatives": [
+        { "name": "Hosted agent", "when": "You need to own the loop in code." },
+        { "name": "Copilot Studio", "when": "Makers will own it and connectors cover the integrations." }
+      ],
+      "links": [
+        { "text": "What is Microsoft Foundry Agent Service?", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/overview" },
+        { "text": "Set up standard agent resources", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/standard-agent-setup" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_hosted_agent": {
+      "type": "result",
+      "title": "Foundry hosted agent running your code",
+      "summary": "Package the agent, written with Agent Framework, LangGraph or another framework, and deploy it as a hosted agent in Foundry Agent Service. Foundry provides the endpoint, per-agent identity, isolated per-session sandboxes and scale to zero.",
+      "why": [
+        "You need to control the loop in code but do not want to run an agent platform",
+        "Each session runs in its own isolated sandbox with state restored on resume",
+        "Platform tools, tracing and evaluation work as they do for prompt agents"
+      ],
+      "tradeoffs": [
+        "Billed on CPU and memory allocated per active session, not on use",
+        "An endpoint serves one version at a time, with no traffic splitting",
+        "Fewer regions than model deployments, and documentation is inconsistent about general availability"
+      ],
+      "watch": [
+        "Network injection for hosted agents must be configured when the Foundry resource is created",
+        "Size the sandbox for the real workload and multiply by peak concurrent sessions",
+        "Recovery re-enters your handler. Your code owns checkpoints and idempotency"
+      ],
+      "alternatives": [
+        { "name": "Azure Container Apps", "when": "You need your own network controls, revisions with traffic splitting or regions hosted agents do not cover." }
+      ],
+      "links": [
+        { "text": "Hosted agents in Foundry Agent Service", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agents" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_self_hosted": {
+      "type": "result",
+      "title": "Agent Framework agent on your own compute",
+      "summary": "Write the agent with Microsoft Agent Framework or another framework and run it on Azure Container Apps by default, or on AKS, App Service or Functions when those fit better. Call Foundry models and tools from your code.",
+      "why": [
+        "The agent must run on compute you operate, for network, release or platform reasons",
+        "Full control of runtime, scaling and deployment strategy",
+        "The same code can later move to a hosted agent"
+      ],
+      "tradeoffs": [
+        "You own conversation state, identity wiring, scaling and streaming timeouts",
+        "Registration in Foundry governance and Agent 365 is a step you must do",
+        "More to operate than a managed agent runtime"
+      ],
+      "watch": [
+        "Use a managed identity per agent, with least privilege",
+        "Persist state outside the process so replicas can be replaced",
+        "Use the hosting compute tree to pick the service"
+      ],
+      "alternatives": [
+        { "name": "Foundry hosted agent", "when": "Managed hosting meets the network and region needs." },
+        { "name": "A direct Responses API loop", "when": "One agent with a few tools needs less code than any framework." }
+      ],
+      "links": [
+        { "text": "Microsoft Agent Framework overview", "url": "https://learn.microsoft.com/en-us/agent-framework/overview/" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_sequential": {
+      "type": "result",
+      "title": "Sequential orchestration",
+      "summary": "Chain specialist agents in a fixed order, each consuming the previous output. Because the order is fixed, implement it as a workflow with agent steps, not as agents deciding who goes next.",
+      "why": [
+        "Stages have a clear linear dependency",
+        "Each stage can use a different model, tools and identity",
+        "The most predictable multi-agent pattern for cost and latency"
+      ],
+      "tradeoffs": [
+        "Latency is the sum of all stages",
+        "An early mistake propagates unless you validate between stages"
+      ],
+      "watch": [
+        "Validate each output before the next stage consumes it",
+        "Pass only the context the next stage needs",
+        "If stages are independent, run them concurrently"
+      ],
+      "alternatives": [
+        { "name": "A single agent", "when": "Stages share the same tools and data and differ only in instructions." }
+      ],
+      "links": [
+        { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_concurrent": {
+      "type": "result",
+      "title": "Concurrent orchestration",
+      "summary": "Fan the same input out to independent specialist agents and merge the results with a defined rule: voting, weighting or a synthesizing model call. It trades tokens for wall-clock time and breadth.",
+      "why": [
+        "The analyses do not depend on each other",
+        "Parallel execution cuts elapsed time",
+        "Independent perspectives improve coverage"
+      ],
+      "tradeoffs": [
+        "A burst of parallel model calls can hit rate limits",
+        "Conflicting results need an explicit resolution strategy",
+        "Total token cost is the sum of all branches plus the merge"
+      ],
+      "watch": [
+        "Check model quota for the peak fan-out",
+        "Do not let concurrent agents write to shared mutable state",
+        "Decide what happens when one branch fails or times out"
+      ],
+      "alternatives": [
+        { "name": "Sequential orchestration", "when": "Later analyses need earlier results." }
+      ],
+      "links": [
+        { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_handoff": {
+      "type": "result",
+      "title": "Handoff orchestration",
+      "summary": "One agent is active at a time and transfers the conversation to a specialist when the need becomes clear. If the right specialist is known from the first message, use a deterministic router instead.",
+      "why": [
+        "The right specialist emerges during the conversation",
+        "Each specialist keeps a small tool set and its own permissions",
+        "It suits triage and support scenarios"
+      ],
+      "tradeoffs": [
+        "Context can be lost or bloated at each transfer",
+        "Agents can bounce a conversation between each other",
+        "Wrong routing is hard to detect without evaluation"
+      ],
+      "watch": [
+        "Cap the number of handoffs and define an escalation to a person",
+        "Carry the user's identity through every agent so security trimming still applies",
+        "Trace every handoff"
+      ],
+      "alternatives": [
+        { "name": "Deterministic router plus single agents", "when": "A classifier or rules can pick the specialist up front." }
+      ],
+      "links": [
+        { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_maker_checker": {
+      "type": "result",
+      "title": "Maker-checker loop",
+      "summary": "One agent produces and a second evaluates against explicit acceptance criteria, repeating until accepted or a cap is reached. Microsoft describes it as a turn-based variant of group chat.",
+      "why": [
+        "Output quality can be judged against stated criteria",
+        "A separate checker catches errors the maker does not see",
+        "The loop is simple to reason about and to trace"
+      ],
+      "tradeoffs": [
+        "Each iteration doubles model calls",
+        "A checker on the same model can share the maker's blind spots"
+      ],
+      "watch": [
+        "Set an iteration cap and a fallback such as escalation to a person",
+        "Write the acceptance criteria down. Vague criteria cause endless loops",
+        "Consider a different model or deterministic checks for the checker"
+      ],
+      "alternatives": [
+        { "name": "Group chat", "when": "Several roles need open discussion to reach consensus. Keep it to three or fewer agents." },
+        { "name": "Deterministic validation", "when": "The criteria can be checked by code, such as schema or policy rules." }
+      ],
+      "links": [
+        { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_magentic": {
+      "type": "result",
+      "title": "Magentic orchestration",
+      "summary": "A manager agent builds and revises a task ledger, delegating to specialist agents with tools until the goal is met. Use it only for open-ended problems where no path is known in advance.",
+      "why": [
+        "The problem has no predetermined plan",
+        "The task ledger gives people a plan they can review",
+        "Specialists can act on external systems as the plan evolves"
+      ],
+      "tradeoffs": [
+        "The slowest and least predictable pattern for cost",
+        "Hard to test: the path differs from run to run",
+        "Plans can stall or drift"
+      ],
+      "watch": [
+        "Set token, time and iteration budgets with a hard stop",
+        "Gate consequential tool calls behind human approval",
+        "Run it as a background or durable job, not a synchronous request"
+      ],
+      "alternatives": [
+        { "name": "Single agent with tools", "when": "One capable model with a good tool set can plan on its own." }
+      ],
+      "links": [
+        { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_rescope": {
+      "type": "result",
+      "title": "Narrow the scope before building",
+      "summary": "An open-ended problem with tight limits on time, cost or predictability is not ready for an autonomous design. Split it: a workflow for the parts with a known path, a single agent with bounded tools for the rest, and a person for the planning.",
+      "why": [
+        "Open-ended planning patterns cannot meet strict latency or cost limits",
+        "Most of such a problem usually has a known path once decomposed",
+        "A bounded agent inside a workflow is testable"
+      ],
+      "tradeoffs": [
+        "Less autonomy than originally proposed",
+        "More design effort up front"
+      ],
+      "watch": [
+        "Rerun this tree for each part after decomposition",
+        "Keep the planning step with a person until evaluation shows a model can do it reliably"
+      ],
+      "alternatives": [
+        { "name": "Magentic orchestration as a background job", "when": "The limits can be relaxed for an asynchronous version of the task." }
+      ],
+      "links": [
+        { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" }
+      ],
+      "guide": "ai-agents"
+    }
+  },
+  "sources": [
+    { "text": "AI agent orchestration patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/ai-agent-design-patterns" },
+    { "text": "What is Microsoft Foundry Agent Service?", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/overview" },
+    { "text": "Microsoft Agent Framework overview", "url": "https://learn.microsoft.com/en-us/agent-framework/overview/" },
+    { "text": "Microsoft Copilot Studio overview", "url": "https://learn.microsoft.com/en-us/microsoft-copilot-studio/fundamentals-what-is-copilot-studio" },
+    { "text": "AI agent adoption (Cloud Adoption Framework)", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai-agents/" }
+  ]
+}

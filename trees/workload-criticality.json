@@ -1,0 +1,534 @@
+{
+  "id": "workload-criticality",
+  "title": "Classify workload criticality",
+  "category": "reliability",
+  "summary": "Place a workload in a criticality tier from business impact, with starting targets for SLO, RTO, RPO, redundancy and DR testing.",
+  "intro": "Use this before choosing an availability or DR design. Answer for the most important user flow, not the whole system, and answer with a business owner in the room. Every result is a starting point to confirm with the business, not a verdict.",
+  "assumptions": [
+    "Tier names and target bands follow the Microsoft Well-Architected disaster recovery design guide (Tier 0 to Tier 3).",
+    "DR test cadences are suggested starting points. Microsoft gives ranges, such as quarterly test failovers and six-monthly drills, not a fixed rule.",
+    "A workload can hold flows in different tiers. Classify each critical flow and design to the highest."
+  ],
+  "start": "q_safety",
+  "nodes": {
+    "q_safety": {
+      "type": "question",
+      "text": "Could an outage or data loss in this workload endanger life or safety, or threaten the survival of the organization?",
+      "help": "Think of clinical, industrial control, emergency or core payment systems. If the honest answer is reputational embarrassment only, answer No.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_interruption"
+        },
+        {
+          "label": "No",
+          "next": "q_shared"
+        }
+      ]
+    },
+    "q_shared": {
+      "type": "question",
+      "text": "Do other workloads need this one in order to function (identity, network, integration, shared data or platform services)?",
+      "help": "A shared service inherits the tier of its most critical consumer, whatever its own usage looks like.",
+      "options": [
+        {
+          "label": "Yes, others depend on it",
+          "next": "r_shared"
+        },
+        {
+          "label": "No, it stands alone",
+          "next": "q_revenue"
+        }
+      ]
+    },
+    "q_revenue": {
+      "type": "question",
+      "text": "Does downtime directly stop revenue, customer-facing service, or a regulatory or contractual obligation?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_interruption"
+        },
+        {
+          "label": "No, internal impact only",
+          "next": "q_internal"
+        }
+      ]
+    },
+    "q_interruption": {
+      "type": "question",
+      "text": "How long can the critical flow be unavailable before the impact is unacceptable to the business?",
+      "help": "Ask for the cost per hour of downtime and the point where it becomes non-linear, such as a contractual penalty or a missed settlement window.",
+      "options": [
+        {
+          "label": "Seconds: no time for a human response",
+          "next": "q_fund"
+        },
+        {
+          "label": "Minutes",
+          "next": "q_dataloss_min"
+        },
+        {
+          "label": "Hours",
+          "next": "q_dataloss_hours"
+        },
+        {
+          "label": "A day or more",
+          "next": "q_dataloss_hours"
+        }
+      ]
+    },
+    "q_fund": {
+      "type": "question",
+      "text": "Has the business costed and accepted at least double the infrastructure, plus the engineering and operations, of an active-active design?",
+      "help": "Microsoft warns against defaulting to active-active multi-region without strong requirements. The target has to be worth what it costs.",
+      "options": [
+        {
+          "label": "Yes, funded and accepted",
+          "next": "r_tier0"
+        },
+        {
+          "label": "No, or not yet",
+          "next": "r_tier0_unfunded"
+        }
+      ]
+    },
+    "q_dataloss_min": {
+      "type": "question",
+      "text": "In a disaster, how much recent data can the business afford to lose?",
+      "help": "Zero data loss across regions needs synchronous replication or an application pattern, and both cost write latency.",
+      "options": [
+        {
+          "label": "None",
+          "next": "r_tier1_zero_rpo"
+        },
+        {
+          "label": "Seconds to a few minutes",
+          "next": "r_tier1"
+        }
+      ]
+    },
+    "q_dataloss_hours": {
+      "type": "question",
+      "text": "In a disaster, how much recent data can the business afford to lose?",
+      "options": [
+        {
+          "label": "None, or minutes",
+          "next": "r_tier2_low_rpo"
+        },
+        {
+          "label": "Hours",
+          "next": "r_tier2"
+        }
+      ]
+    },
+    "q_internal": {
+      "type": "question",
+      "text": "If the workload is down for a full working day, what happens?",
+      "options": [
+        {
+          "label": "Staff cannot do core work",
+          "next": "q_dataloss_hours"
+        },
+        {
+          "label": "Inconvenience, work continues",
+          "next": "q_recreate"
+        }
+      ]
+    },
+    "q_recreate": {
+      "type": "question",
+      "text": "Could the data be recreated from another source, or is it non-production?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_tier3"
+        },
+        {
+          "label": "No, it is the only copy",
+          "next": "r_tier3_data"
+        }
+      ]
+    },
+    "r_tier0": {
+      "type": "result",
+      "title": "Tier 0: mission critical",
+      "summary": "Starting targets: SLO above 99.99%, RTO in seconds, RPO approaching zero. Posture: zone-redundant in every region and active-active across regions, usually as deployment stamps. Confirm every figure with the business.",
+      "why": [
+        "The impact of an outage is severe and there is no time for a human to respond, so recovery must be automatic.",
+        "The business has accepted the cost, which Microsoft describes as a significant tradeoff that is not justifiable for every workload.",
+        "Microsoft's Tier 0 band is SLOs above 99.99% with RTO in seconds and RPO approaching zero, typically met with active-active multi-region."
+      ],
+      "tradeoffs": [
+        "At least double the infrastructure, plus headroom so surviving regions carry peak load.",
+        "The application must handle multi-region data: idempotency, conflict handling and degraded modes.",
+        "Needs sustained engineering rigor: full automation, a health model, zero-downtime deployment and 24x7 on-call."
+      ],
+      "watch": [
+        "DR testing starting point: fault injection in every release or continuously, and a full regional failover at least twice a year in production.",
+        "Restore tests at least quarterly. Active-active does not protect against corruption or ransomware.",
+        "Check the global entry point and shared platform services: they become the limiting factor.",
+        "Revisit the SLO if the composite availability of dependencies cannot reach it."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 1: business critical",
+          "when": "A single-region, multi-zone design with a warm standby meets the real requirement, which Microsoft notes is true for many critical workloads."
+        }
+      ],
+      "links": [
+        {
+          "text": "Mission-critical workloads",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/"
+        },
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Defining reliability targets",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics"
+        }
+      ],
+      "guide": "reliability-fundamentals"
+    },
+    "r_tier0_unfunded": {
+      "type": "result",
+      "title": "Mission-critical need, not yet funded: treat as Tier 1 and escalate",
+      "summary": "The stated tolerance implies Tier 0, but the business has not accepted the cost. Design to Tier 1 targets (SLO around 99.95%, RTO and RPO in minutes) and record the gap as a risk for a named owner to accept or fund.",
+      "why": [
+        "An RTO of seconds cannot be met by a design that relies on human-initiated failover.",
+        "Without funding and operational maturity, an active-active build is likely to be less reliable than a well-run warm standby."
+      ],
+      "tradeoffs": [
+        "The workload will not meet the stated tolerance during a regional outage until the gap is closed.",
+        "Someone senior has to sign the risk, which is an uncomfortable conversation."
+      ],
+      "watch": [
+        "Quantify cost of downtime per hour against the cost of the Tier 0 design, so the decision is made on numbers.",
+        "Build toward Tier 0 in steps: zone redundancy, automation, health model, then a second active region.",
+        "DR testing starting point: quarterly component failover tests and a full drill twice a year."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 0: mission critical",
+          "when": "The business case is approved and the team can operate it."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Mission-critical workloads",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/"
+        },
+        {
+          "text": "Defining reliability targets",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics"
+        }
+      ],
+      "guide": "reliability-fundamentals"
+    },
+    "r_tier1": {
+      "type": "result",
+      "title": "Tier 1: business critical",
+      "summary": "Starting targets: SLO around 99.95%, RTO and RPO in minutes. Posture: zone-redundant in the primary region plus a warm standby or active-active second region with asynchronous data replication. Confirm with the business.",
+      "why": [
+        "Downtime is costly within minutes, but a short, mostly automated failover is tolerable.",
+        "A few seconds to minutes of data loss is acceptable, which allows asynchronous cross-region replication.",
+        "Microsoft's Tier 1 band is SLOs around 99.95% with RTO and RPO in minutes, using active-active or warm standby."
+      ],
+      "tradeoffs": [
+        "Roughly one and a half to two times the single-region run cost.",
+        "Failover of the data tier is customer-initiated for most services, so it needs a runbook, an owner and automation."
+      ],
+      "watch": [
+        "DR testing starting point: component failover tests quarterly, full failover and failback drill twice a year with at least one in production, restore tests quarterly.",
+        "Measure replication lag at peak. The RPO you get is the lag at the moment of failure.",
+        "Check capacity and quota in the second region before relying on scale-out.",
+        "Check every shared dependency: network hub, DNS, identity, key vault, registry and pipelines."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 0: mission critical",
+          "when": "The tolerance is really seconds and the business will fund active-active."
+        },
+        {
+          "name": "Tier 2: business operational",
+          "when": "An RTO of a few hours is acceptable once the cost of a standby is shown."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Defining reliability targets",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics"
+        },
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_tier1_zero_rpo": {
+      "type": "result",
+      "title": "Tier 1: business critical with zero data loss",
+      "summary": "Starting targets: SLO around 99.95%, RTO in minutes, RPO zero. Posture: zone-redundant primary, a second region, and a data tier that replicates synchronously or uses strong consistency. Confirm that zero really means zero.",
+      "why": [
+        "The business cannot re-create lost transactions, so asynchronous replication is not enough for a regional failure.",
+        "Zone-redundant tiers already give RPO zero for a zone failure. The hard part is across regions."
+      ],
+      "tradeoffs": [
+        "Synchronous or strongly consistent cross-region replication adds write latency and can stop writes when the secondary is unreachable.",
+        "Few services offer it. Options include Cosmos DB strong consistency and synchronous mode in Service Bus and Event Hubs geo-replication. Relational services replicate asynchronously across regions."
+      ],
+      "watch": [
+        "Ask whether zero applies to every flow or only to a ledger or order record. A small durable log in two regions is often enough.",
+        "For relational data, consider whether zero RPO within the region (zones) plus minutes across regions is acceptable with reconciliation.",
+        "DR testing starting point: as Tier 1, plus a test that proves no acknowledged write is lost in a forced failover."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 1: business critical",
+          "when": "The business accepts seconds of data loss with a reconciliation process."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Redundancy, replication, and backup",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-redundancy-replication-backup"
+        },
+        {
+          "text": "Defining reliability targets",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_tier2": {
+      "type": "result",
+      "title": "Tier 2: business operational",
+      "summary": "Starting targets: SLO around 99.9%, RTO and RPO in hours. Posture: zone-redundant in one region, with cross-region backups and a cold standby or redeploy-from-code plan. Confirm with the business.",
+      "why": [
+        "The business can tolerate hours of interruption and hours of data loss in a rare regional event.",
+        "Microsoft's Tier 2 band is SLOs around 99.9% with RTO and RPO in hours, using active-passive with warm or cold standby.",
+        "Zone redundancy handles the common failures, and Microsoft suggests zone-redundant with cross-region backup as the default when unsure."
+      ],
+      "tradeoffs": [
+        "A regional outage means hours of downtime while the environment is rebuilt or started.",
+        "Recovery depends on infrastructure as code and on capacity being available in the second region."
+      ],
+      "watch": [
+        "DR testing starting point: component tests twice a year, a full redeploy and restore drill yearly, restore tests twice a year.",
+        "Prove the redeploy in an empty region at least once. Untested templates drift.",
+        "Make sure backups are geo-redundant or copied to the second region, and that settings fixed at creation were set."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 1: business critical",
+          "when": "The cost of several hours of downtime exceeds the cost of a warm standby."
+        },
+        {
+          "name": "Tier 3: administrative",
+          "when": "A day or more of downtime is acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        },
+        {
+          "text": "Defining reliability targets",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_tier2_low_rpo": {
+      "type": "result",
+      "title": "Tier 2 availability with Tier 1 data protection",
+      "summary": "Starting targets: SLO around 99.9%, RTO in hours, RPO in minutes or less. Posture: zone-redundant in one region, data replicated continuously to a second region (pilot light), compute rebuilt or started on demand. Confirm with the business.",
+      "why": [
+        "Downtime of hours is tolerable but the data cannot be re-created, so the data tier needs more protection than the compute tier.",
+        "A pilot light keeps a live data replica at low cost and defers compute cost until failover."
+      ],
+      "tradeoffs": [
+        "You pay for a secondary data tier that normally does nothing.",
+        "Compute still has to be deployed or scaled during the outage, when capacity is least certain."
+      ],
+      "watch": [
+        "Size the data replica to carry production load after promotion.",
+        "Monitor replication lag and alert on it.",
+        "DR testing starting point: data failover test twice a year, full drill yearly, restore tests twice a year.",
+        "Replication does not protect against corruption. Keep point-in-time backups as well."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 2: business operational",
+          "when": "Hours of data loss is acceptable after all."
+        },
+        {
+          "name": "Tier 1: business critical",
+          "when": "The RTO is really minutes."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Azure services that support multiple regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-multiregion-support"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_tier3": {
+      "type": "result",
+      "title": "Tier 3: administrative or low impact",
+      "summary": "Starting targets: SLO below 99.9%, RTO from hours to days, RPO in hours. Posture: a single region, zone-redundant where it is free or cheap, with backup and restore as the recovery plan. Confirm with the business.",
+      "why": [
+        "An outage is an inconvenience and the data can be re-created.",
+        "Microsoft's Tier 3 band is SLOs below 99.9% with RTO from hours to days, using backup and restore."
+      ],
+      "tradeoffs": [
+        "A regional outage means waiting for the region or rebuilding from backups.",
+        "No standby capacity, so recovery time is not predictable."
+      ],
+      "watch": [
+        "Still back up and still test a restore yearly. Low criticality is not no criticality.",
+        "Check that nothing more critical has quietly taken a dependency on it.",
+        "Use zone-redundant options where they cost nothing extra."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 2: business operational",
+          "when": "Staff cannot do core work without it for a day."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_tier3_data": {
+      "type": "result",
+      "title": "Tier 3 availability with protected data",
+      "summary": "Starting targets: SLO below 99.9%, RTO from hours to days, RPO in hours. Posture: single region, with backups that are geo-redundant or copied to another region, soft delete and a tested restore. The service can wait. The data cannot be lost.",
+      "why": [
+        "Availability needs are low, but this is the only copy of the data.",
+        "Backup with an isolated, off-region copy is the cheapest control that protects it."
+      ],
+      "tradeoffs": [
+        "Recovery is slow and manual.",
+        "Backup storage and retention become the main cost."
+      ],
+      "watch": [
+        "Set retention from how long it takes to notice a problem, not from defaults.",
+        "Protect the backups themselves: soft delete, and immutability if the data matters to anyone else.",
+        "DR testing starting point: a restore test yearly, with the time recorded."
+      ],
+      "alternatives": [
+        {
+          "name": "Tier 2 availability with Tier 1 data protection",
+          "when": "Hours of data loss is not acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "Backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-overview"
+        },
+        {
+          "text": "Disaster recovery design guide: criticality tiers",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_shared": {
+      "type": "result",
+      "title": "Shared service: inherit the tier of the most critical consumer",
+      "summary": "Do not classify this workload on its own usage. List the workloads that depend on it, classify each, and adopt the highest tier among them. Then run this tree again for that consumer's critical flow.",
+      "why": [
+        "A consumer cannot be more available than a hard dependency. Availability multiplies down the chain.",
+        "Shared hubs, DNS, identity, key vaults, registries and integration services are the most common hidden single points of failure in DR reviews."
+      ],
+      "tradeoffs": [
+        "Platform services often end up at Tier 0 or Tier 1, which is expensive and needs multi-region design at the platform level.",
+        "The platform team carries targets set by workloads it does not own."
+      ],
+      "watch": [
+        "Ask each consumer whether the dependency is strong (the flow fails) or weak (a feature degrades). Only strong dependencies force the tier.",
+        "Offer consumers a way to degrade gracefully, such as caching, so fewer of them depend on you strongly.",
+        "Publish the service's SLO, RTO and RPO so consumers can do their own composite calculation."
+      ],
+      "alternatives": [
+        {
+          "name": "Classify as a standalone workload",
+          "when": "Every consumer treats it as a weak dependency and can run without it."
+        }
+      ],
+      "links": [
+        {
+          "text": "Identifying and rating flows",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/identify-flows"
+        },
+        {
+          "text": "Failure mode analysis",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/failure-mode-analysis"
+        },
+        {
+          "text": "Landing zone regions",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/considerations/regions"
+        }
+      ],
+      "guide": "reliability-fundamentals"
+    }
+  },
+  "sources": [
+    {
+      "text": "Disaster recovery design guide: criticality tiers",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+    },
+    {
+      "text": "Defining reliability targets",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics"
+    },
+    {
+      "text": "Identifying and rating flows",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/identify-flows"
+    },
+    {
+      "text": "Mission-critical workloads",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/"
+    },
+    {
+      "text": "Reliability maturity model",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/maturity-model"
+    }
+  ]
+}

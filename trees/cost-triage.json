@@ -1,0 +1,466 @@
+{
+  "id": "cost-triage",
+  "title": "Cost triage: where the money goes and what to do first",
+  "category": "cost",
+  "summary": "Start from the dominant cost category on the bill and get the highest-yield actions for it, in order.",
+  "intro": "Use this tree when a workload or subscription costs more than expected and you need to decide where to spend optimization effort. Open Cost analysis, group by service name or meter category for the last full month, and start from the largest slice. Run the tree again for the second largest. Fix usage before rate: remove and resize first, then buy discounts.",
+  "assumptions": [
+    "You can see actual and amortized cost in Microsoft Cost Management for the scope in question.",
+    "Resources are tagged or grouped well enough to tell which workload they belong to. If not, start with the idle and unowned branch.",
+    "Savings named here are directional. Verify with the pricing calculator and a small change before a large one."
+  ],
+  "start": "q_top",
+  "nodes": {
+    "q_top": {
+      "type": "question",
+      "text": "Which category is the largest share of the bill?",
+      "help": "In Cost analysis, group by service name, then by meter category. Use amortized cost so that reservation purchases do not distort one month.",
+      "options": [
+        { "label": "Compute (VMs, App Service, AKS, containers)", "next": "q_compute" },
+        { "label": "Databases and stored data", "next": "q_data_or_storage" },
+        { "label": "Networking and data transfer", "next": "q_network" },
+        { "label": "Logs, monitoring and security tools", "next": "q_logs" },
+        { "label": "AI tokens, licenses or unowned resources", "next": "q_other" }
+      ]
+    },
+    "q_compute": {
+      "type": "question",
+      "text": "What does utilization look like on the largest compute resources?",
+      "help": "Look at CPU and memory percentiles over at least two weeks, not the average of one day. Azure Advisor flags underused VMs and scale sets.",
+      "options": [
+        { "label": "Low most of the time", "next": "r_rightsize" },
+        { "label": "Busy in working hours, idle otherwise", "next": "r_schedule_scale_zero" },
+        { "label": "Well used and steady", "next": "r_commit" }
+      ]
+    },
+    "q_data_or_storage": {
+      "type": "question",
+      "text": "Is the spend mainly database compute and throughput, or stored bytes?",
+      "options": [
+        { "label": "Database compute or throughput", "next": "q_db" },
+        { "label": "Stored data: blobs, disks, files, backups", "next": "q_storage" }
+      ]
+    },
+    "q_db": {
+      "type": "question",
+      "text": "What does database usage look like against what is provisioned?",
+      "options": [
+        { "label": "Provisioned high, average use low", "next": "r_db_rightsize" },
+        { "label": "Well used and steady", "next": "r_commit" },
+        { "label": "Replicas or regions beyond the need", "next": "r_reliability_review" }
+      ]
+    },
+    "q_storage": {
+      "type": "question",
+      "text": "What is most of the stored data?",
+      "options": [
+        { "label": "Rarely read data in a hot or premium tier", "next": "r_storage_tiering" },
+        { "label": "Old snapshots, backups, unattached disks", "next": "r_orphans" }
+      ]
+    },
+    "q_network": {
+      "type": "question",
+      "text": "Which network meters dominate?",
+      "help": "Split the networking cost by meter. Per-GB meters point at traffic paths. Per-hour meters point at how many gateways and firewalls exist.",
+      "options": [
+        { "label": "Internet or inter-region data transfer", "next": "r_egress" },
+        { "label": "Per-GB processing on firewall, NAT, hub", "next": "r_path_processing" },
+        { "label": "Hourly fees for gateways and firewalls", "next": "r_shared_network_fixed" }
+      ]
+    },
+    "q_logs": {
+      "type": "question",
+      "text": "Which kind of telemetry or security cost is it?",
+      "options": [
+        { "label": "Log Analytics or Application Insights", "next": "r_log_ingestion" },
+        { "label": "Microsoft Sentinel or Defender for Cloud", "next": "r_security_tooling" }
+      ]
+    },
+    "q_other": {
+      "type": "question",
+      "text": "Which description fits best?",
+      "options": [
+        { "label": "AI model tokens or provisioned throughput", "next": "r_ai_tokens" },
+        { "label": "Windows, SQL Server or other licenses", "next": "r_licences" },
+        { "label": "Resources nobody recognizes or uses", "next": "r_orphans" }
+      ]
+    },
+    "r_rightsize": {
+      "type": "result",
+      "title": "Rightsize and consolidate before anything else",
+      "summary": "Resize to the smallest SKU that meets the measured peak with headroom, move to a current-generation size, and pack small apps onto shared plans or node pools. Only then consider discounts.",
+      "why": [
+        "Low utilization means capacity was sized to be safe rather than to a measured need",
+        "A discount on an oversized resource locks the waste in for the term",
+        "Newer VM generations often give more performance for a similar or lower rate"
+      ],
+      "tradeoffs": [
+        "Less headroom for spikes unless autoscale is added",
+        "Resizing a VM or scaling a database tier causes a restart or a short connection drop",
+        "Higher density increases the blast radius of one bad app or node"
+      ],
+      "watch": [
+        "Size on memory and I/O as well as CPU. VM sizes cap disk IOPS and throughput",
+        "Burstable sizes look cheap until credits run out. Check the credit balance history first",
+        "In AKS, fix pod requests and limits before node sizes. Requests drive how many nodes the scheduler needs",
+        "An App Service plan bills per instance whatever the number of apps, so empty plans and one-app-per-plan layouts are easy wins"
+      ],
+      "alternatives": [
+        { "name": "Autoscale with a lower minimum", "when": "Peaks are real but rare, so the answer is elasticity, not a smaller fixed size." }
+      ],
+      "links": [
+        { "text": "Azure Advisor cost recommendations", "url": "https://learn.microsoft.com/en-us/azure/advisor/advisor-cost-recommendations" },
+        { "text": "Architecture strategies for optimizing component costs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/optimize-component-costs" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_schedule_scale_zero": {
+      "type": "result",
+      "title": "Stop paying for idle hours: schedule, autoscale or scale to zero",
+      "summary": "Deallocate or scale in outside the hours of use. For event-driven or intermittent work, move to a platform that scales to zero, such as Container Apps consumption, Functions Flex Consumption or a serverless database tier.",
+      "why": [
+        "The resource is correctly sized for the busy period but runs many hours when no one uses it",
+        "Removing idle hours saves the full rate, more than any commitment discount"
+      ],
+      "tradeoffs": [
+        "Cold start or resume delay on the first request",
+        "Start-up failures and capacity shortages at start time become possible",
+        "Scheduled shutdown needs an exception process for out-of-hours work"
+      ],
+      "watch": [
+        "A deallocated VM still bills for disks and static public IP addresses",
+        "Minimum replicas, always-ready instances and at-least-one-instance plans keep billing. Check they are intended",
+        "Some services cannot be paused at all, for example a dedicated search service or an API Management classic tier. Those need a smaller tier or deletion"
+      ],
+      "alternatives": [
+        { "name": "Ephemeral environments", "when": "Non-production can be created per test run and deleted." }
+      ],
+      "links": [
+        { "text": "Architecture strategies for optimizing scaling costs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/optimize-scaling-costs" },
+        { "text": "States and billing status of Azure Virtual Machines", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/states-billing" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_commit": {
+      "type": "result",
+      "title": "Usage is efficient: optimize the rate",
+      "summary": "The resource is well used, so the remaining lever is price. Apply Azure Hybrid Benefit where licenses exist, then cover the steady baseline with reservations or a savings plan.",
+      "why": [
+        "Steady, well-used capacity is exactly what commitment discounts are for",
+        "License charges are untouched by reservations and need Hybrid Benefit"
+      ],
+      "tradeoffs": [
+        "A term commitment reduces freedom to rearchitect",
+        "Someone has to own utilization tracking and renewals"
+      ],
+      "watch": [
+        "Check commitment coverage and utilization first. The estate may already have unused benefit at a different scope",
+        "Use the purchase recommendations in the portal or Azure Advisor, which are computed from real usage"
+      ],
+      "alternatives": [
+        { "name": "Arm-based or newer-generation sizes", "when": "The software runs on them and the rate per unit of work is lower." }
+      ],
+      "links": [
+        { "text": "Decide between a savings plan and a reservation", "url": "https://learn.microsoft.com/en-us/azure/cost-management-billing/savings-plan/decide-between-savings-plan-reservation" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_db_rightsize": {
+      "type": "result",
+      "title": "Match database capacity to the real load",
+      "summary": "Drop the tier or vCore count to fit measured use, or change the billing model: serverless for intermittent Azure SQL databases, elastic pools for many small ones, autoscale or serverless throughput for spiky Cosmos DB containers.",
+      "why": [
+        "Provisioned database capacity bills every hour at the provisioned level regardless of use",
+        "Consumption-style models charge for what is used and can pause when idle"
+      ],
+      "tradeoffs": [
+        "Serverless resume adds delay to the first connection after a pause",
+        "Autoscale throughput has a higher unit rate than manual, so steady high use costs more",
+        "Pooled databases share resources and can affect each other"
+      ],
+      "watch": [
+        "An elastic pool bills at its highest setting for each hour it exists, regardless of use",
+        "Cosmos DB autoscale bills the highest throughput reached in each hour, with a floor of a tenth of the maximum",
+        "Stopped PostgreSQL and MySQL flexible servers still bill for storage and restart automatically after a set period",
+        "Fix expensive queries and missing indexes first. They are often the reason the tier is high"
+      ],
+      "alternatives": [
+        { "name": "Reserved capacity", "when": "After rightsizing, the remaining load is steady." }
+      ],
+      "links": [
+        { "text": "Serverless compute tier for Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-overview" },
+        { "text": "Provisioned throughput with autoscale in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/provision-throughput-autoscale" }
+      ],
+      "guide": "cost-by-service"
+    },
+    "r_reliability_review": {
+      "type": "result",
+      "title": "Check redundancy against the stated criticality",
+      "summary": "Extra replicas, zone redundancy, geo-replication and second regions multiply data cost. Confirm each one is required by the recovery targets, and remove or downgrade what is not.",
+      "why": [
+        "Redundancy is often copied from a production template into every environment",
+        "Each added Cosmos DB region multiplies provisioned throughput, and each database standby is billed as another server"
+      ],
+      "tradeoffs": [
+        "Lower redundancy means longer recovery or more data loss in the failures it covered",
+        "Changing redundancy on a live data store can need a migration or a maintenance window"
+      ],
+      "watch": [
+        "Get the business owner to accept the changed recovery targets in writing",
+        "Non-production rarely needs zone redundancy, geo-replication or business critical tiers"
+      ],
+      "alternatives": [
+        { "name": "Keep redundancy, reduce scale", "when": "The recovery targets are real but the secondary can be smaller." }
+      ],
+      "links": [
+        { "text": "Cost Optimization tradeoffs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/tradeoffs" }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_storage_tiering": {
+      "type": "result",
+      "title": "Tier and expire data with lifecycle rules",
+      "summary": "Move rarely read blobs to cool, cold or archive with lifecycle management, or use smart tier where it fits, and delete data past its retention need. Check redundancy level at the same time.",
+      "why": [
+        "Capacity rates fall steeply from hot to archive",
+        "Lifecycle policies are free to define and run automatically"
+      ],
+      "tradeoffs": [
+        "Cooler tiers charge more per read and per GB retrieved",
+        "Archive data is offline and takes hours to rehydrate",
+        "Early deletion charges apply if data leaves cool, cold or archive before the minimum period"
+      ],
+      "watch": [
+        "Tiering many small objects can cost more in write operations than it saves in capacity",
+        "Soft-deleted data and old versions bill at the same rate as active data",
+        "Archive is not supported on zone-redundant account types",
+        "Geo-redundant storage is priced well above locally redundant. Use it only where the recovery plan relies on it"
+      ],
+      "alternatives": [
+        { "name": "Reserved capacity", "when": "Volume is large and stable in hot, cool or archive." }
+      ],
+      "links": [
+        { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" },
+        { "text": "Plan and manage costs for Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-plan-manage-costs" }
+      ],
+      "guide": "storage"
+    },
+    "r_orphans": {
+      "type": "result",
+      "title": "Find and remove idle and orphaned resources",
+      "summary": "Delete what nothing uses: unattached disks, old snapshots, idle public IP addresses, empty App Service plans, stopped but allocated VMs, forgotten gateways and test environments. Then put policy and tagging in place so they do not return.",
+      "why": [
+        "These resources deliver nothing and bill at full rate",
+        "Removal has no performance or reliability trade-off once ownership is confirmed"
+      ],
+      "tradeoffs": [
+        "Risk of deleting something that is used rarely, such as a disaster recovery artifact",
+        "Time spent tracing owners of untagged resources"
+      ],
+      "watch": [
+        "Snapshot before deleting disks, and use resource locks on real recovery assets",
+        "Soft-deleted Managed HSM pools keep billing at the full hourly rate until purged",
+        "Backup items and recovery points with long retention keep growing. Review retention policy, not only current size",
+        "Require an owner and environment tag by policy and review untagged spend monthly"
+      ],
+      "alternatives": [
+        { "name": "Deallocate and tag for deletion", "when": "Ownership is unclear. Stop it, wait a billing cycle, then delete." }
+      ],
+      "links": [
+        { "text": "Cost Optimization workbook in Azure Advisor", "url": "https://learn.microsoft.com/en-us/azure/advisor/advisor-workbook-cost-optimization" },
+        { "text": "FinOps toolkit overview", "url": "https://learn.microsoft.com/en-us/cloud-computing/finops/toolkit/finops-toolkit-overview" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_egress": {
+      "type": "result",
+      "title": "Reduce and reroute data leaving the region",
+      "summary": "Find the flows that cross a region or leave to the internet and shrink them: keep chatty components in one region, compress, cache at the edge, and replicate only the data the recovery plan needs.",
+      "why": [
+        "Inbound transfer is free, but data leaving a region or Azure is charged per GB",
+        "Cross-region calls between application tiers pay transfer on every request"
+      ],
+      "tradeoffs": [
+        "An edge cache or Front Door adds a component with its own fees",
+        "Co-locating tiers in one region reduces geographic resilience"
+      ],
+      "watch": [
+        "Transfer between availability zones in a region is not charged, so zone spread is not the cause",
+        "Geo-replication of storage and databases generates inter-region transfer",
+        "Metered ExpressRoute circuits charge for outbound data. An unlimited or Local circuit may cost less at high volume",
+        "Internet routing preference changes the egress rate and the path quality"
+      ],
+      "alternatives": [
+        { "name": "Unlimited data ExpressRoute plan", "when": "Sustained high outbound volume to on-premises makes the fixed fee cheaper than per-GB charges." }
+      ],
+      "links": [
+        { "text": "Plan to manage costs for Azure ExpressRoute", "url": "https://learn.microsoft.com/en-us/azure/expressroute/plan-manage-cost" },
+        { "text": "Architecture strategies for optimizing flow costs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/optimize-flow-costs" }
+      ],
+      "guide": "cost-optimization"
+    },
+    "r_path_processing": {
+      "type": "result",
+      "title": "Shorten the path: stop paying several per-GB meters per flow",
+      "summary": "Trace the heavy flows hop by hop. Traffic that crosses peering, a firewall, a NAT gateway, a private endpoint or a Virtual WAN hub pays a per-GB charge at each. Take bulk and trusted flows off the inspected path where policy allows.",
+      "why": [
+        "Azure Firewall, NAT gateway, Private Link, Virtual WAN hubs and virtual network peering each bill per GB processed",
+        "Hairpinning through a central or on-premises firewall adds those charges twice plus circuit egress"
+      ],
+      "tradeoffs": [
+        "Bypassing inspection for some flows is a security decision and needs sign-off",
+        "More route exceptions make the network harder to reason about"
+      ],
+      "watch": [
+        "Backup, replication and large data loads are the usual culprits. Use service endpoints or private endpoints in the same virtual network rather than routing them through the hub firewall",
+        "Use virtual network flow logs and firewall logs to rank flows by volume before changing routes",
+        "A private endpoint reached from a peered network still pays private endpoint data processing"
+      ],
+      "alternatives": [
+        { "name": "Co-locate talkative services in one virtual network", "when": "Peering and hub transit charges come from two tiers that could share a network." }
+      ],
+      "links": [
+        { "text": "Virtual WAN pricing concepts", "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/pricing-concepts" },
+        { "text": "Azure Firewall FAQ", "url": "https://learn.microsoft.com/en-us/azure/firewall/firewall-faq" }
+      ],
+      "guide": "network-security"
+    },
+    "r_shared_network_fixed": {
+      "type": "result",
+      "title": "Share or downsize fixed-fee network appliances",
+      "summary": "Hourly charges come from the number of firewalls, gateways, application gateways and NAT gateways, not from traffic. Share them through a hub, pick the smallest SKU that meets throughput and features, and remove per-environment copies.",
+      "why": [
+        "These resources bill for every hour deployed even when idle",
+        "A firewall or gateway per application or per environment multiplies the fixed fee without adding protection"
+      ],
+      "tradeoffs": [
+        "A shared appliance is a shared failure and change-control domain",
+        "Smaller SKUs have lower throughput and fewer features"
+      ],
+      "watch": [
+        "Application Gateway v2 bills a fixed fee plus capacity units, and reserved minimum instances are billed whether used or not",
+        "Azure Firewall can be stopped in non-production to stop billing, but its private IP address may change on restart",
+        "NAT gateway bills its hourly rate even with no subnets attached",
+        "VPN and ExpressRoute gateways bill partial hours as full hours"
+      ],
+      "alternatives": [
+        { "name": "Basic or Standard firewall SKU", "when": "Premium features such as TLS inspection and intrusion detection are not used." }
+      ],
+      "links": [
+        { "text": "Understanding pricing for Application Gateway", "url": "https://learn.microsoft.com/en-us/azure/application-gateway/understanding-pricing" }
+      ],
+      "guide": "network-topology"
+    },
+    "r_log_ingestion": {
+      "type": "result",
+      "title": "Cut log volume at the source, then pick the right table plan",
+      "summary": "Find the tables and resources that ingest the most, stop collecting what nobody queries, sample application telemetry, and move high-volume troubleshooting data to the Basic or Auxiliary plan. Add a commitment tier once volume is stable.",
+      "why": [
+        "Analytics logs bill per GB ingested, so volume is the only lever that matters",
+        "Verbose diagnostics, debug-level application logs and container stdout are the usual top sources"
+      ],
+      "tradeoffs": [
+        "Less data means less evidence during an incident or investigation",
+        "Basic and Auxiliary tables charge per query and have reduced query features",
+        "Sampling hides rare events unless errors are always kept"
+      ],
+      "watch": [
+        "A daily cap stops collection and blinds alerts. Use it as a safety net, not a control",
+        "Data collection rule transformations that drop more than half the data incur a processing charge on the excess",
+        "Commitment tiers start at 100 GB per day and bill the commitment even if you ingest less",
+        "Retention beyond the included period is billed per GB per month"
+      ],
+      "alternatives": [
+        { "name": "Dedicated cluster with a commitment tier", "when": "Several workspaces in a region together exceed the entry commitment." }
+      ],
+      "links": [
+        { "text": "Azure Monitor Logs cost calculations and options", "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/cost-logs" },
+        { "text": "Cost optimization in Azure Monitor", "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/fundamentals/best-practices-cost" }
+      ],
+      "guide": "operations"
+    },
+    "r_security_tooling": {
+      "type": "result",
+      "title": "Scope security plans and log tiers deliberately",
+      "summary": "Enable Defender for Cloud plans per resource type where the protection is needed, not everywhere by default, and send high-volume, low-value security logs to the Microsoft Sentinel data lake tier rather than the analytics tier.",
+      "why": [
+        "Defender plans bill per protected unit: server, vCore, storage account, instance or transaction volume",
+        "Sentinel analytics-tier ingestion is the most expensive place to keep logs that are rarely queried"
+      ],
+      "tradeoffs": [
+        "Reduced coverage is a risk decision the security owner must make, not the workload team",
+        "Data lake tier logs are not available to real-time analytics rules in the same way"
+      ],
+      "watch": [
+        "Do not disable protection on production to hit a budget. Change scope and plan level with the security team",
+        "Defender for Servers Plan 2 includes a daily ingestion allowance for security data types only",
+        "Pre-purchase plans for Sentinel and Defender for Cloud cannot be canceled or exchanged"
+      ],
+      "alternatives": [
+        { "name": "Commitment tier or pre-purchase plan", "when": "Volume is stable and the scope is already right." }
+      ],
+      "links": [
+        { "text": "Plan costs and understand Microsoft Sentinel pricing and billing", "url": "https://learn.microsoft.com/en-us/azure/sentinel/billing" }
+      ],
+      "guide": "security"
+    },
+    "r_ai_tokens": {
+      "type": "result",
+      "title": "Reduce tokens per request, then choose the deployment type",
+      "summary": "Cut prompt and output size, route simple tasks to smaller models, use prompt caching and batch for work that can wait, and move to provisioned throughput with a reservation only when usage is steady and high.",
+      "why": [
+        "Standard deployments bill per input and output token, so prompt design is the main cost driver",
+        "Batch processing is priced well below standard for work with a 24-hour turnaround",
+        "Provisioned throughput bills hourly whether used or not"
+      ],
+      "tradeoffs": [
+        "Smaller models and shorter context can reduce answer quality",
+        "Batch gives no interactive response",
+        "Provisioned capacity sized for peak is idle off-peak"
+      ],
+      "watch": [
+        "Agent loops and retrieval that stuffs the context multiply tokens per user action",
+        "Fine-tuned model deployments carry an hourly hosting fee even with no traffic",
+        "Size provisioned throughput on measured tokens per minute, and buy the reservation after the deployment is proven"
+      ],
+      "alternatives": [
+        { "name": "Semantic cache at the gateway", "when": "Many users ask similar questions and slightly stale answers are acceptable." }
+      ],
+      "links": [
+        { "text": "Provisioned throughput for Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/provisioned-throughput" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_licences": {
+      "type": "result",
+      "title": "Apply Azure Hybrid Benefit or remove the license",
+      "summary": "Apply existing Windows Server, SQL Server, RHEL and SLES entitlements with Azure Hybrid Benefit, use dev/test pricing for non-production, and question whether the edition and core count are needed at all.",
+      "why": [
+        "License-included rates are paid by default unless the benefit is switched on per resource or managed centrally",
+        "SQL Server Enterprise features are often licensed where Standard or a platform service would do"
+      ],
+      "tradeoffs": [
+        "Hybrid Benefit creates a compliance obligation tied to Software Assurance",
+        "Changing database engine or edition is a migration project"
+      ],
+      "watch": [
+        "Marketplace software and third-party appliances bill separately and are not covered by reservations or savings plans",
+        "Passive disaster recovery replicas can be free of SQL license cost under Software Assurance terms. Check the product terms",
+        "vCore count drives license cost, so rightsizing reduces it too"
+      ],
+      "alternatives": [
+        { "name": "Open-source engine or Linux", "when": "The application can move and the migration pays back within the planning horizon." }
+      ],
+      "links": [
+        { "text": "Azure Hybrid Benefit for Windows Server", "url": "https://learn.microsoft.com/en-us/windows-server/get-started/azure-hybrid-benefit" },
+        { "text": "Azure Hybrid Benefit for Azure SQL", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/azure-hybrid-benefit" }
+      ],
+      "guide": "cost-optimization"
+    }
+  },
+  "sources": [
+    { "text": "Design review checklist for Cost Optimization", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/checklist" },
+    { "text": "Cost Optimization workbook in Azure Advisor", "url": "https://learn.microsoft.com/en-us/azure/advisor/advisor-workbook-cost-optimization" },
+    { "text": "Azure Monitor Logs cost calculations and options", "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/logs/cost-logs" }
+  ]
+}

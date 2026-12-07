@@ -1,0 +1,490 @@
+{
+  "id": "data-store-selection",
+  "title": "Choose a data store",
+  "category": "data",
+  "summary": "From data shape, access pattern, distribution and scale needs to a specific Azure data service and configuration.",
+  "intro": "Use this tree once you can list the main queries and writes of the workload. It picks a data model first, then a service and capacity mode. If the answer is relational, continue with the relational database tree for the engine and tier.",
+  "assumptions": [
+    "You are choosing the primary store for one workload or bounded context, not for a whole organization.",
+    "Managed services are preferred over self-hosted databases on virtual machines.",
+    "Service names and status are as documented by Microsoft in December 2026."
+  ],
+  "start": "q_shape",
+  "nodes": {
+    "q_shape": {
+      "type": "question",
+      "text": "What is the primary shape of the data and how is it accessed?",
+      "help": "Decide by the dominant access pattern. A store can hold secondary shapes, such as JSON columns or a vector index in a relational database.",
+      "options": [
+        { "label": "Relational: joins and transactions", "next": "q_rel_scale" },
+        { "label": "Documents or key-value items", "next": "q_kv_cache" },
+        { "label": "Graph, time series, search or wide column", "next": "q_special" },
+        { "label": "Large objects and files", "next": "r_blob" },
+        { "label": "Analytical history and BI", "next": "r_analytics" }
+      ]
+    },
+    "q_rel_scale": {
+      "type": "question",
+      "text": "What scale and distribution does the relational workload need?",
+      "help": "Most workloads fit one primary with read replicas. Sharding and multi-region writes change the data model, so choose them only for a stated requirement.",
+      "options": [
+        { "label": "One primary, replicas as needed", "next": "r_relational" },
+        { "label": "Sharded write scale-out", "next": "r_pg_elastic" },
+        { "label": "Writes in several regions at once", "next": "r_cosmos_global" }
+      ]
+    },
+    "q_kv_cache": {
+      "type": "question",
+      "text": "Is this a cache or ephemeral state, not the system of record?",
+      "help": "Sessions, rate limit counters, computed results and semantic caches can be lost and rebuilt. Anything that cannot be rebuilt needs a durable store.",
+      "options": [
+        { "label": "Yes, cache or ephemeral", "next": "r_redis" },
+        { "label": "No, durable data", "next": "q_doc_api" }
+      ]
+    },
+    "q_doc_api": {
+      "type": "question",
+      "text": "Must the application keep an existing API or driver?",
+      "options": [
+        { "label": "MongoDB drivers and query language", "next": "r_documentdb" },
+        { "label": "Azure Table storage API", "next": "q_table" },
+        { "label": "No, new build", "next": "q_doc_dist" }
+      ]
+    },
+    "q_table": {
+      "type": "question",
+      "text": "Do you need latency guarantees, secondary indexes or more than one region?",
+      "help": "Table storage indexes only the partition key and row key and has no upper bound on latency.",
+      "options": [
+        { "label": "No, simple and cheap is the goal", "next": "r_table_storage" },
+        { "label": "Yes", "next": "q_doc_dist" }
+      ]
+    },
+    "q_doc_dist": {
+      "type": "question",
+      "text": "Must data be written or read with low latency in more than one region?",
+      "help": "Serverless Azure Cosmos DB accounts are single region. Multi-region needs provisioned or autoscale throughput.",
+      "options": [
+        { "label": "Yes, multi-region", "next": "r_cosmos_global" },
+        { "label": "No, one region (zones are enough)", "next": "q_doc_traffic" }
+      ]
+    },
+    "q_doc_traffic": {
+      "type": "question",
+      "text": "What does the request traffic look like?",
+      "options": [
+        { "label": "Intermittent or low, or dev/test", "next": "r_cosmos_serverless" },
+        { "label": "Variable, steady or high", "next": "r_cosmos_autoscale" }
+      ]
+    },
+    "q_special": {
+      "type": "question",
+      "text": "Which specialized access pattern dominates?",
+      "options": [
+        { "label": "Graph traversals", "next": "r_graph" },
+        { "label": "Time series, logs or telemetry", "next": "r_timeseries" },
+        { "label": "Full-text or vector search", "next": "r_search" },
+        { "label": "Wide column (Apache Cassandra)", "next": "r_cassandra" }
+      ]
+    },
+    "r_relational": {
+      "type": "result",
+      "title": "Managed relational database: Azure SQL Database Hyperscale or Azure Database for PostgreSQL",
+      "summary": "Use a managed relational engine with zone redundancy. Azure SQL Database Hyperscale is Microsoft's default tier for new SQL workloads. Azure Database for PostgreSQL with zone-redundant high availability is the open-source default. Use the relational database tree to pick the engine and tier.",
+      "why": [
+        "Joins, constraints and multi-row transactions are native to a relational engine",
+        "One primary with read replicas covers most workloads without sharding",
+        "Both services give zone-redundant high availability and asynchronous cross-region options"
+      ],
+      "tradeoffs": [
+        "Write scale is limited to one primary node",
+        "Cross-region replication is asynchronous, so a forced regional failover can lose recent transactions"
+      ],
+      "watch": [
+        "Zone redundancy is an option you must enable, and on some tiers only at creation",
+        "Check connection limits against the maximum instance count of the compute tier",
+        "Run reporting queries on a replica or a mirrored analytical copy, not on the primary"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Managed Instance", "when": "A SQL Server migration needs instance features such as cross-database queries or SQL Server Agent." },
+        { "name": "SQL database in Microsoft Fabric", "when": "The application lives in Fabric and needs its data in OneLake with no pipeline." },
+        { "name": "Azure HorizonDB", "when": "A PostgreSQL workload needs many read replicas on shared storage and its limits are acceptable." }
+      ],
+      "links": [
+        { "text": "vCore purchasing model for Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tiers-sql-database-vcore" },
+        { "text": "Azure Database for PostgreSQL overview", "url": "https://learn.microsoft.com/en-us/azure/postgresql/overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_pg_elastic": {
+      "type": "result",
+      "title": "Azure Database for PostgreSQL elastic clusters",
+      "summary": "Use elastic clusters, the managed Citus extension, to shard tables or schemas across nodes while keeping PostgreSQL SQL. It replaces Azure Cosmos DB for PostgreSQL, which is on a retirement path.",
+      "why": [
+        "Writes scale out across nodes with row-based or schema-based sharding",
+        "Schema-based sharding fits multi-tenant software as a service with a schema per tenant",
+        "The application keeps standard PostgreSQL drivers and tooling"
+      ],
+      "tradeoffs": [
+        "The distribution key is a long-term design decision, and cross-shard queries and transactions cost more",
+        "Fewer platform features than a single flexible server"
+      ],
+      "watch": [
+        "Scale-in is not supported, and major version upgrades are not supported on elastic clusters",
+        "Private access is through Private Link only. Virtual network injection is not supported",
+        "Only a single read replica is supported"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Database Hyperscale", "when": "The data fits one database up to 128 TB and the pressure is size or read scale, not write scale." },
+        { "name": "Database per tenant in Azure SQL elastic pools", "when": "Tenants need strong isolation and per-tenant restore more than cross-tenant queries." },
+        { "name": "Azure Cosmos DB for NoSQL", "when": "The data can be modeled as documents with a clear partition key." }
+      ],
+      "links": [
+        { "text": "Elastic clusters in Azure Database for PostgreSQL", "url": "https://learn.microsoft.com/en-us/azure/postgresql/elastic-clusters/concepts-elastic-clusters" },
+        { "text": "Elastic cluster limitations", "url": "https://learn.microsoft.com/en-us/azure/postgresql/elastic-clusters/concepts-elastic-clusters-limitations" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_cosmos_global": {
+      "type": "result",
+      "title": "Azure Cosmos DB for NoSQL, multi-region with autoscale throughput",
+      "summary": "Use Azure Cosmos DB for NoSQL replicated to the regions you serve, with session consistency. Enable multi-region writes only if writes must continue in every region. No managed relational service on Azure offers multi-region writes, so a relational design must be remodelled around a partition key.",
+      "why": [
+        "Multi-region replication and multi-region writes are configuration, with automatic routing to the nearest region",
+        "Session consistency gives read-your-own-writes at baseline request unit cost",
+        "Availability zones can be enabled per region"
+      ],
+      "tradeoffs": [
+        "Every region multiplies provisioned throughput cost",
+        "Strong consistency is not available with multi-region writes, and with single-region writes it adds cross-region latency to every write and doubles read cost",
+        "Multi-region writes need a conflict resolution policy"
+      ],
+      "watch": [
+        "The partition key cannot be changed in place. A logical partition is limited to 20 GB",
+        "Service-managed failover for single-write accounts can take an hour or more. Evaluate per-partition automatic failover",
+        "If the requirement is zero data loss across regions, choose strong consistency with one write region and accept the latency"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Database with a failover group", "when": "One write region is acceptable and the data must stay relational." },
+        { "name": "Azure DocumentDB with a replica cluster", "when": "The application uses MongoDB and one read replica region is enough." }
+      ],
+      "links": [
+        { "text": "Consistency levels in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels" },
+        { "text": "Reliability in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-cosmos-db" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_cosmos_autoscale": {
+      "type": "result",
+      "title": "Azure Cosmos DB for NoSQL, single region with zones, autoscale or provisioned throughput",
+      "summary": "Use Azure Cosmos DB for NoSQL in one region with availability zones. Choose autoscale for variable load and standard provisioned throughput with reserved capacity for steady load.",
+      "why": [
+        "Low-latency point reads and writes at any scale with horizontal partitioning",
+        "Autoscale follows load between 10 percent and 100 percent of the configured maximum",
+        "A second region can be added later without changing the application"
+      ],
+      "tradeoffs": [
+        "You pay for provisioned throughput whether it is used or not",
+        "Cross-partition queries and transactions across partition keys are costly or unavailable"
+      ],
+      "watch": [
+        "Design the partition key from the top queries before writing code",
+        "Throughput is split evenly across physical partitions, so a hot key throttles while the container looks idle",
+        "A single-region account recovers from regional loss by backup restore only"
+      ],
+      "alternatives": [
+        { "name": "Azure SQL Database or Azure Database for PostgreSQL with JSON columns", "when": "Query patterns are not yet known or the data needs joins." },
+        { "name": "Azure Cosmos DB serverless", "when": "Traffic is intermittent and low." },
+        { "name": "Cosmos DB in Microsoft Fabric", "when": "The application is built in Fabric and its limits are acceptable." }
+      ],
+      "links": [
+        { "text": "Provisioned throughput with autoscale", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/provision-throughput-autoscale" },
+        { "text": "Partitioning in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/partitioning" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_cosmos_serverless": {
+      "type": "result",
+      "title": "Azure Cosmos DB for NoSQL, serverless",
+      "summary": "Use a serverless Azure Cosmos DB account. You pay for request units consumed and storage, with nothing to provision.",
+      "why": [
+        "No charge for idle throughput",
+        "No capacity planning for small or spiky workloads",
+        "Same API and data model as provisioned accounts"
+      ],
+      "tradeoffs": [
+        "Single region only",
+        "Throughput is capped per physical partition and latency is an objective, not a guarantee"
+      ],
+      "watch": [
+        "Zone redundancy can only be chosen when the account is created",
+        "Sustained load is usually cheaper on provisioned or autoscale throughput. Compare before going to production",
+        "Confirm the current path for changing a serverless account to provisioned before relying on it"
+      ],
+      "alternatives": [
+        { "name": "Azure Cosmos DB autoscale", "when": "Load is sustained or you need more than one region." },
+        { "name": "Azure Table storage", "when": "Access is by key only and the lowest cost matters most." }
+      ],
+      "links": [
+        { "text": "Azure Cosmos DB serverless", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/serverless" },
+        { "text": "Choose between provisioned throughput and serverless", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/throughput-serverless" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_documentdb": {
+      "type": "result",
+      "title": "Azure DocumentDB with high availability enabled",
+      "summary": "Use Azure DocumentDB, the MongoDB-compatible service formerly named Azure Cosmos DB for MongoDB (vCore). Enable high availability in the zone-redundant preferred mode and add a replica cluster in a second region if you need regional recovery.",
+      "why": [
+        "High MongoDB wire protocol and query compatibility, so drivers and tools keep working",
+        "Familiar vCore cluster model with predictable pricing",
+        "Microsoft directs new MongoDB-compatible work here first"
+      ],
+      "tradeoffs": [
+        "No multi-region writes. Cross-region is one asynchronous read replica cluster",
+        "Scale-up first, then sharding, so headroom is bought in steps"
+      ],
+      "watch": [
+        "High availability is optional. Without it there is no standby",
+        "Storage cannot be reduced after it is increased",
+        "Burstable tiers are for development and testing"
+      ],
+      "alternatives": [
+        { "name": "Azure Cosmos DB for MongoDB (RU)", "when": "You need multi-region writes or instant elastic throughput with MongoDB drivers." },
+        { "name": "Azure Cosmos DB for NoSQL", "when": "The application can be written against the native API." }
+      ],
+      "links": [
+        { "text": "Azure DocumentDB overview", "url": "https://learn.microsoft.com/en-us/azure/documentdb/overview" },
+        { "text": "Compare Azure DocumentDB and Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/documentdb/compare-cosmos-db" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_table_storage": {
+      "type": "result",
+      "title": "Azure Table storage in a zone-redundant or geo-zone-redundant storage account",
+      "summary": "Use Azure Table storage for simple structured data read by partition key and row key where cost matters more than latency.",
+      "why": [
+        "Lowest cost per GB of the key-value options, billed on capacity and transactions",
+        "No throughput to provision",
+        "Redundancy follows the storage account, including geo-redundant options"
+      ],
+      "tradeoffs": [
+        "Only the partition key and row key are indexed, so other filters scan",
+        "No latency guarantee and a per-account throughput ceiling"
+      ],
+      "watch": [
+        "Entities are limited to 1 MB",
+        "Use Microsoft Entra authorization instead of the account key",
+        "Moving to Azure Cosmos DB for Table later needs little code change because the API is the same"
+      ],
+      "alternatives": [
+        { "name": "Azure Cosmos DB for Table", "when": "You need latency guarantees, automatic indexing of all properties or global distribution." },
+        { "name": "Azure Cosmos DB for NoSQL serverless", "when": "This is a new build with low volume and richer queries." }
+      ],
+      "links": [
+        { "text": "Azure Table storage overview", "url": "https://learn.microsoft.com/en-us/azure/storage/tables/table-storage-overview" },
+        { "text": "Table storage and Cosmos DB for Table differences", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/table/support" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_redis": {
+      "type": "result",
+      "title": "Azure Managed Redis, Balanced tier with high availability",
+      "summary": "Use Azure Managed Redis. Start on the Balanced tier, keep high availability on, and move to Memory Optimized or Compute Optimized once you know the memory and throughput profile.",
+      "why": [
+        "Sub-millisecond in-memory access for caching, sessions and counters",
+        "It is the current Redis service. Azure Cache for Redis is retiring",
+        "Zone distribution is the default where zones exist, and active geo-replication is available"
+      ],
+      "tradeoffs": [
+        "Data is held in memory, so cost scales with dataset size",
+        "A cache is not durable. The application must handle a cold or empty cache"
+      ],
+      "watch": [
+        "Private Link only. Virtual network injection and IP firewall rules are not supported",
+        "Clustered by default with a cluster policy to choose, and one database only",
+        "Disabling high availability removes the service level agreement",
+        "About 20 percent of memory is reserved by the service"
+      ],
+      "alternatives": [
+        { "name": "Azure Managed Redis Flash Optimized", "when": "The dataset is very large and lower performance is acceptable." },
+        { "name": "Azure Cosmos DB for NoSQL", "when": "The key-value data is the system of record and must be durable." }
+      ],
+      "links": [
+        { "text": "What is Azure Managed Redis?", "url": "https://learn.microsoft.com/en-us/azure/redis/overview" },
+        { "text": "Azure Cache for Redis retirement FAQ", "url": "https://learn.microsoft.com/en-us/azure/azure-cache-for-redis/retirement-faq" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_graph": {
+      "type": "result",
+      "title": "SQL graph tables in Azure SQL, or Azure Cosmos DB for Apache Gremlin at scale",
+      "summary": "If graph queries are one feature of a mostly relational application, use node and edge tables in Azure SQL Database or SQL Managed Instance. If traversal is the core workload at high scale, use Azure Cosmos DB for Apache Gremlin.",
+      "why": [
+        "Microsoft's data model guidance points to SQL graph extensions for storing graph data",
+        "Keeping graph data in the relational database avoids a second store and a synchronization problem",
+        "Cosmos DB for Apache Gremlin adds horizontal scale and global distribution for graph-first workloads"
+      ],
+      "tradeoffs": [
+        "SQL graph is limited by single-database scale and has fewer traversal features than a dedicated graph engine",
+        "A Gremlin graph still needs a partition key, and cross-partition traversals are expensive"
+      ],
+      "watch": [
+        "If relationships are shallow, a join is enough and a graph model adds cost for nothing",
+        "Microsoft's Gremlin documentation also points to Graph in Microsoft Fabric for analytical graph workloads. Check its status"
+      ],
+      "alternatives": [
+        { "name": "Graph in Microsoft Fabric", "when": "The graph is analytical and the data is already in OneLake." },
+        { "name": "Azure Database for PostgreSQL", "when": "The team prefers PostgreSQL and recursive queries are sufficient." }
+      ],
+      "links": [
+        { "text": "Understand data models", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/understand-data-store-models" },
+        { "text": "Azure Cosmos DB for Apache Gremlin overview", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/gremlin/overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_timeseries": {
+      "type": "result",
+      "title": "Azure Data Explorer, or Eventhouse in Microsoft Fabric",
+      "summary": "Use the Kusto engine for append-only telemetry, logs and time series. Choose Azure Data Explorer for control over cluster configuration, networking and scaling. Choose Eventhouse when you want a SaaS experience integrated with OneLake and Fabric capacity.",
+      "why": [
+        "Built for high-rate ingestion and fast ad hoc queries over time windows",
+        "Retention and cache policies manage data life cycle per table",
+        "Microsoft's guidance names these two services for time series data"
+      ],
+      "tradeoffs": [
+        "Kusto Query Language is a separate skill",
+        "Not suited to transactional updates or lookups by an application at request time"
+      ],
+      "watch": [
+        "Both are single-region. For regional resilience, ingest into two regions",
+        "In Azure Data Explorer, hot cache size drives cluster size and cost",
+        "Azure Time Series Insights and Synapse Data Explorer are retired"
+      ],
+      "alternatives": [
+        { "name": "TimescaleDB extension on Azure Database for PostgreSQL", "when": "Time series must be joined with transactional data in the same database." },
+        { "name": "Azure Cosmos DB for NoSQL", "when": "The application needs the latest value per device at request time, not analytics." }
+      ],
+      "links": [
+        { "text": "Azure Data Explorer overview", "url": "https://learn.microsoft.com/en-us/azure/data-explorer/data-explorer-overview" },
+        { "text": "Eventhouse overview", "url": "https://learn.microsoft.com/en-us/fabric/real-time-intelligence/eventhouse" }
+      ],
+      "guide": "analytics"
+    },
+    "r_search": {
+      "type": "result",
+      "title": "Azure AI Search (Foundry IQ) as an index beside the system of record",
+      "summary": "Use Azure AI Search, now shown as Foundry IQ (Azure AI Search), for full-text, hybrid and vector retrieval over content from one or more sources. Keep the source data in a database or Blob Storage and treat the index as rebuildable.",
+      "why": [
+        "Full-text relevance, hybrid search and built-in reranking in one managed index",
+        "Indexers and knowledge sources pull from several data stores",
+        "Microsoft's guidance: use it when you need a separate managed index over content from multiple sources"
+      ],
+      "tradeoffs": [
+        "A second store to feed and keep in sync, with eventual consistency for new documents",
+        "It is a single-region service with no automatic index replication"
+      ],
+      "watch": [
+        "Microsoft states it is not designed as a primary data store and has no self-service backup and restore",
+        "You need two replicas for a read service level agreement and three for read-write",
+        "If vectors change often and must be searchable in near real time with the operational data, keep them in the database instead. Use the vector store tree"
+      ],
+      "alternatives": [
+        { "name": "Vector index in the operational database", "when": "Vectors live with the data in Azure Cosmos DB, PostgreSQL, Azure SQL or DocumentDB and change frequently." },
+        { "name": "Full-text search in Azure SQL or PostgreSQL", "when": "Search is a small feature over one database." }
+      ],
+      "links": [
+        { "text": "Choose an Azure service for vector search", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/vector-search" },
+        { "text": "Choose a search data store", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/search-options" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_cassandra": {
+      "type": "result",
+      "title": "Azure Managed Instance for Apache Cassandra",
+      "summary": "Use Azure Managed Instance for Apache Cassandra for existing Cassandra workloads that need real open-source Cassandra, configuration control or a hybrid ring with on-premises datacenters.",
+      "why": [
+        "It runs open-source Apache Cassandra, so behavior and tooling match existing clusters",
+        "Hybrid rings allow live migration from on-premises or another cloud",
+        "The service handles patching and repairs"
+      ],
+      "tradeoffs": [
+        "You still own data modeling, consistency levels and node capacity planning",
+        "Priced by nodes, with no serverless or request-based option"
+      ],
+      "watch": [
+        "Replication factor and per-query consistency level set your recovery point",
+        "Check supported Cassandra versions before migrating"
+      ],
+      "alternatives": [
+        { "name": "Azure Cosmos DB for Apache Cassandra", "when": "You want request-based pricing and less operations, and can accept that it is not Apache Cassandra underneath." },
+        { "name": "Azure Cosmos DB for NoSQL", "when": "This is a new wide-column style workload with no Cassandra dependency." }
+      ],
+      "links": [
+        { "text": "Azure Managed Instance for Apache Cassandra", "url": "https://learn.microsoft.com/en-us/azure/managed-instance-apache-cassandra/introduction" },
+        { "text": "Choose between the two Cassandra services", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/cassandra/choose-service" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_blob": {
+      "type": "result",
+      "title": "Azure Blob Storage, or Azure Data Lake Storage for analytics files",
+      "summary": "Store large objects in Blob Storage on a general-purpose v2 account, with metadata in a database if you need to query it. Enable hierarchical namespace only for analytics lakes. Use the storage trees for service, tier and redundancy.",
+      "why": [
+        "Object storage is the cheapest durable store for large binaries and files",
+        "Access tiers and lifecycle rules match cost to access frequency",
+        "Redundancy ranges from one datacenter to two regions"
+      ],
+      "tradeoffs": [
+        "Whole-object operations and limited metadata query",
+        "Cooler tiers add retrieval charges and minimum durations"
+      ],
+      "watch": [
+        "Do not store large binaries in database rows. Store a reference",
+        "Hierarchical namespace removes versioning, point-in-time restore and object replication",
+        "Authorize with Microsoft Entra ID and disable Shared Key where possible"
+      ],
+      "alternatives": [
+        { "name": "Azure Files", "when": "Applications need a mounted path with file semantics." },
+        { "name": "Premium block blob account", "when": "Objects are small and transaction rates are high." }
+      ],
+      "links": [
+        { "text": "Choose an Azure storage service", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/storage-options" },
+        { "text": "Access tiers for blob data", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/access-tiers-overview" }
+      ],
+      "guide": "storage"
+    },
+    "r_analytics": {
+      "type": "result",
+      "title": "An analytics platform: Microsoft Fabric or Azure Databricks",
+      "summary": "Analytical history belongs in a lakehouse or warehouse, not in the operational database. Use the analytics platform tree to choose between Microsoft Fabric, Azure Databricks and the real-time options.",
+      "why": [
+        "Columnar storage and scale-out engines suit large scans and aggregations",
+        "Separating analytics protects operational database performance",
+        "Mirroring and shortcuts can expose operational data to analytics without custom pipelines"
+      ],
+      "tradeoffs": [
+        "A second platform to secure, govern and pay for",
+        "Analytical copies lag the operational source"
+      ],
+      "watch": [
+        "For modest reporting needs, a read replica or columnstore indexes on the operational database may be enough",
+        "Azure Synapse Analytics is not the starting point for new projects"
+      ],
+      "alternatives": [
+        { "name": "Read replica of the operational database", "when": "Reporting is light and near real time." },
+        { "name": "Fabric mirroring", "when": "You want operational data in OneLake continuously without building pipelines." }
+      ],
+      "links": [
+        { "text": "Choose an analytical data store in Azure", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/analytical-data-stores" },
+        { "text": "Mirroring in Fabric", "url": "https://learn.microsoft.com/en-us/fabric/mirroring/overview" }
+      ],
+      "guide": "analytics"
+    }
+  },
+  "sources": [
+    { "text": "Understand data models", "url": "https://learn.microsoft.com/en-us/azure/architecture/data-guide/technology-choices/understand-data-store-models" },
+    { "text": "Choose a data store for your Azure workload", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/data-stores-getting-started" },
+    { "text": "Choose an Azure service for vector search", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/vector-search" }
+  ]
+}

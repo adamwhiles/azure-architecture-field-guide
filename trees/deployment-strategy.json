@@ -1,0 +1,442 @@
+{
+  "id": "deployment-strategy",
+  "title": "Choose a deployment strategy",
+  "category": "operations",
+  "summary": "Pick recreate, rolling, blue-green, canary or ring-based release, and the Azure platform feature that implements it.",
+  "intro": "Use this tree for one deployable unit at a time. Before starting, know the downtime the business accepts, whether the release changes a database or message schema, how much production traffic the service receives, and which compute platform hosts it.",
+  "assumptions": [
+    "Deployments run from a pipeline using infrastructure as code, not by hand.",
+    "The application has health endpoints or probes that reflect real readiness.",
+    "Platform features are as documented on Microsoft Learn in late 2026. Items marked preview there are named as preview here."
+  ],
+  "start": "q_downtime",
+  "nodes": {
+    "q_downtime": {
+      "type": "question",
+      "text": "Can users accept a short planned outage for each release?",
+      "help": "Internal tools and batch systems with a maintenance window often can. Check the stated availability target before answering yes.",
+      "options": [
+        { "label": "Yes, a maintenance window exists", "next": "r_recreate" },
+        { "label": "No, releases must be online", "next": "q_schema" }
+      ]
+    },
+    "q_schema": {
+      "type": "question",
+      "text": "Does this release include a database or message schema change that the previous application version cannot work with?",
+      "help": "Every online strategy runs old and new versions side by side for a time. If they cannot share the schema, none of the strategies is safe.",
+      "options": [
+        { "label": "Yes, a breaking change", "next": "r_expand_contract" },
+        { "label": "No, versions are compatible", "next": "q_scope" }
+      ]
+    },
+    "q_scope": {
+      "type": "question",
+      "text": "How widely is the workload deployed?",
+      "help": "Several regions, deployment stamps or tenant groups give you natural rings. Regulated environments that need a recorded approval per stage also fit the ring model.",
+      "options": [
+        { "label": "One region or environment", "next": "q_signal" },
+        { "label": "Several regions, stamps or tenants", "next": "r_rings" }
+      ]
+    },
+    "q_signal": {
+      "type": "question",
+      "text": "Does the service get enough production traffic, with automated health signals, to reveal a regression from a small share within minutes?",
+      "help": "A canary on a low-volume service proves nothing. You also need error rate and latency signals per version, not just overall.",
+      "options": [
+        { "label": "Yes", "next": "q_platform_canary" },
+        { "label": "No", "next": "q_rollback" }
+      ]
+    },
+    "q_rollback": {
+      "type": "question",
+      "text": "Do you need to return to the previous version within seconds, without redeploying?",
+      "help": "Instant rollback means the previous version stays deployed and warm until you are confident, which costs extra capacity during the release.",
+      "options": [
+        { "label": "Yes, instant rollback", "next": "q_platform_bluegreen" },
+        { "label": "No, minutes are acceptable", "next": "q_platform_rolling" }
+      ]
+    },
+    "q_platform_canary": {
+      "type": "question",
+      "text": "Which platform hosts the workload?",
+      "help": "Each platform has its own traffic-splitting mechanism.",
+      "options": [
+        { "label": "App Service or Functions", "next": "r_canary_app_service" },
+        { "label": "Azure Container Apps", "next": "r_canary_container_apps" },
+        { "label": "Azure Kubernetes Service", "next": "r_canary_aks" },
+        { "label": "Virtual machines or scale sets", "next": "r_weighted_global" }
+      ]
+    },
+    "q_platform_bluegreen": {
+      "type": "question",
+      "text": "Which platform hosts the workload?",
+      "help": "Each platform has its own way to keep two versions deployed and switch between them.",
+      "options": [
+        { "label": "App Service or Functions", "next": "r_slot_swap" },
+        { "label": "Azure Container Apps", "next": "r_bluegreen_container_apps" },
+        { "label": "Azure Kubernetes Service", "next": "r_bluegreen_aks" },
+        { "label": "Virtual machines or scale sets", "next": "r_weighted_global" }
+      ]
+    },
+    "q_platform_rolling": {
+      "type": "question",
+      "text": "Which platform hosts the workload?",
+      "help": "Rolling replacement is the default on most platforms and needs the least extra capacity.",
+      "options": [
+        { "label": "App Service or Functions", "next": "r_slot_swap" },
+        { "label": "Azure Container Apps", "next": "r_single_revision" },
+        { "label": "Azure Kubernetes Service", "next": "r_rolling_aks" },
+        { "label": "Virtual machines or scale sets", "next": "r_rolling_vmss" }
+      ]
+    },
+    "r_recreate": {
+      "type": "result",
+      "title": "Recreate in a maintenance window",
+      "summary": "Stop the old version, deploy the new one and start it, inside an agreed window. Simple and safe for schema changes, at the cost of downtime.",
+      "why": [
+        "Downtime is acceptable, so the complexity of running two versions side by side is not justified",
+        "Old and new versions never run together, which removes compatibility constraints"
+      ],
+      "tradeoffs": [
+        "Users are offline during the release",
+        "Rollback is a second outage, and may need a data restore if the schema changed"
+      ],
+      "watch": [
+        "Take a backup or confirm point-in-time restore before schema changes",
+        "Announce the window and suppress alerts with alert processing rules",
+        "Still deploy through the pipeline so the release is repeatable"
+      ],
+      "alternatives": [
+        { "name": "Slot swap or single revision mode", "when": "The platform offers a zero-downtime switch at no extra cost and versions are compatible." }
+      ],
+      "links": [
+        { "text": "Safe deployment practices", "url": "https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments" }
+      ],
+      "guide": "operations"
+    },
+    "r_expand_contract": {
+      "type": "result",
+      "title": "Split the release: expand, migrate, contract",
+      "summary": "Do not ship the breaking change in one step. Make the schema backward compatible first, then run this tree again for the application release.",
+      "why": [
+        "Online strategies need the current and previous application versions to work against the same schema",
+        "Separating schema and code changes keeps rollback possible at every step"
+      ],
+      "tradeoffs": [
+        "More releases and temporary duplication, such as dual writes or parallel columns",
+        "The contract step must be scheduled or old structures linger"
+      ],
+      "watch": [
+        "Expand: add new structures without removing old ones",
+        "Migrate: deploy code that handles both shapes, backfill data, then switch reads",
+        "Contract: remove the old shape only when no running version uses it",
+        "Apply the same rule to message and event schemas"
+      ],
+      "alternatives": [
+        { "name": "Recreate in a maintenance window", "when": "The change cannot be made compatible and a planned outage is acceptable." }
+      ],
+      "links": [
+        { "text": "Zero-downtime versioned service updates", "url": "https://learn.microsoft.com/en-us/devops/operate/achieving-no-downtime-versioned-service-updates" },
+        { "text": "Safe deployment practices", "url": "https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments" }
+      ],
+      "guide": "operations"
+    },
+    "r_rings": {
+      "type": "result",
+      "title": "Ring-based progressive exposure with feature flags",
+      "summary": "Deploy ring by ring (internal, early adopters, then region by region) with bake time and a health check between rings. Release features separately with Azure App Configuration feature flags.",
+      "why": [
+        "Regions, stamps or tenant groups limit the blast radius of each step",
+        "Approval gates on pipeline environments give a recorded decision per ring",
+        "Feature flags let you turn a feature off without a deployment"
+      ],
+      "tradeoffs": [
+        "Releases take longer because of bake time",
+        "Several versions are live at once, so compatibility across rings is required",
+        "Flags add code paths that must be tested and later removed"
+      ],
+      "watch": [
+        "Define the health criteria that stop the rollout before starting",
+        "Use environment approvals and checks in Azure Pipelines or GitHub environments, not ad hoc sign-off",
+        "Have a shortened emergency path for hotfixes that still uses the pipeline",
+        "For AKS fleets, Azure Kubernetes Fleet Manager update runs stage upgrades across clusters"
+      ],
+      "alternatives": [
+        { "name": "Canary within each ring", "when": "A ring has enough traffic to justify a traffic-weighted step inside it." }
+      ],
+      "links": [
+        { "text": "Safe deployment practices", "url": "https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments" },
+        { "text": "App Configuration feature management", "url": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/concept-feature-management" }
+      ],
+      "guide": "operations"
+    },
+    "r_canary_app_service": {
+      "type": "result",
+      "title": "Canary with App Service slot traffic routing",
+      "summary": "Deploy to a staging slot, route a small percentage of production traffic to it, watch health, then swap.",
+      "why": [
+        "Slot traffic percentage sends a share of real users to the new version",
+        "Swap warms up the slot before switching, and swapping back is the rollback"
+      ],
+      "tradeoffs": [
+        "Slots share the App Service plan's capacity with production",
+        "Needs Standard tier or higher"
+      ],
+      "watch": [
+        "Clients are pinned to a slot by cookie for an hour, so shifts are not instant",
+        "Mark slot-specific settings as sticky so they do not swap",
+        "Compare error rate and latency per slot, not in aggregate",
+        "Auto swap is not supported on Linux or custom containers"
+      ],
+      "alternatives": [
+        { "name": "Slot swap without canary", "when": "Traffic is too low for a percentage split to be meaningful." }
+      ],
+      "links": [
+        { "text": "App Service deployment slots", "url": "https://learn.microsoft.com/en-us/azure/app-service/deploy-staging-slots" }
+      ],
+      "guide": "operations"
+    },
+    "r_canary_container_apps": {
+      "type": "result",
+      "title": "Canary with Container Apps revision traffic splitting",
+      "summary": "Use multiple revision mode and assign a small traffic weight to the new revision, increasing it as health holds.",
+      "why": [
+        "Traffic splitting by weight between revisions is built into ingress",
+        "The previous revision stays active, so rollback is a weight change"
+      ],
+      "tradeoffs": [
+        "Both revisions consume replicas while active",
+        "You or your pipeline manage weights and revision clean-up"
+      ],
+      "watch": [
+        "Weights must total 100 percent",
+        "Use revision labels for stable test URLs",
+        "Scale rules apply per revision. Check minimum replicas on the new one",
+        "Automate promotion and rollback in the pipeline from health queries"
+      ],
+      "alternatives": [
+        { "name": "Blue-green with labels", "when": "You want to test the new revision privately and switch all traffic at once." }
+      ],
+      "links": [
+        { "text": "Container Apps traffic splitting", "url": "https://learn.microsoft.com/en-us/azure/container-apps/traffic-splitting" },
+        { "text": "Container Apps revisions", "url": "https://learn.microsoft.com/en-us/azure/container-apps/revisions" }
+      ],
+      "guide": "operations"
+    },
+    "r_canary_aks": {
+      "type": "result",
+      "title": "Canary on AKS with weighted routing and progressive delivery",
+      "summary": "Split traffic between versions with Application Gateway for Containers or the Istio add-on, driven by a progressive delivery controller such as Flagger or Argo Rollouts.",
+      "why": [
+        "Weighted routing at the ingress or mesh sends a controlled share of requests to the new version",
+        "A controller can promote or roll back automatically from metrics"
+      ],
+      "tradeoffs": [
+        "More components to run and understand than a plain rolling update",
+        "Needs good per-version metrics, usually from managed Prometheus"
+      ],
+      "watch": [
+        "Open-source controllers are outside AKS support",
+        "Define analysis metrics and thresholds before the first automated rollout",
+        "Node pool and cluster upgrades are a separate process with their own surge settings"
+      ],
+      "alternatives": [
+        { "name": "Kubernetes rolling update", "when": "The team is not ready to operate a progressive delivery controller." }
+      ],
+      "links": [
+        { "text": "Application Gateway for Containers overview", "url": "https://learn.microsoft.com/en-us/azure/application-gateway/for-containers/overview" },
+        { "text": "Istio-based service mesh add-on", "url": "https://learn.microsoft.com/en-us/azure/aks/istio-about" }
+      ],
+      "guide": "containers"
+    },
+    "r_weighted_global": {
+      "type": "result",
+      "title": "Blue-green or canary with weighted routing across two stacks",
+      "summary": "Deploy the new version as a second scale set or stack and shift traffic with Azure Front Door weights, or Traffic Manager weighted routing for non-HTTP workloads.",
+      "why": [
+        "Virtual machine platforms have no built-in traffic split between versions",
+        "The old stack stays intact for instant rollback",
+        "The same mechanism works for whole regions or stamps on any platform"
+      ],
+      "tradeoffs": [
+        "Up to double the compute while both stacks run",
+        "More infrastructure as code: two stacks and the routing layer"
+      ],
+      "watch": [
+        "Front Door weights apply only among origins within the latency sensitivity setting",
+        "Traffic Manager is DNS based, so client caching makes the split approximate and rollback slower",
+        "Session state must live outside the instances",
+        "Remove the old stack promptly once the release is confirmed"
+      ],
+      "alternatives": [
+        { "name": "Scale set rolling upgrade", "when": "Instant rollback is not required and extra capacity is a concern." }
+      ],
+      "links": [
+        { "text": "Front Door blue-green deployment", "url": "https://learn.microsoft.com/en-us/azure/frontdoor/blue-green-deployment" },
+        { "text": "Traffic Manager routing methods", "url": "https://learn.microsoft.com/en-us/azure/traffic-manager/traffic-manager-routing-methods" }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_slot_swap": {
+      "type": "result",
+      "title": "App Service deployment slot swap",
+      "summary": "Deploy to a staging slot, validate it, then swap into production. Swap back to roll back.",
+      "why": [
+        "Swap warms up instances first and no requests are dropped",
+        "The previous version remains in the other slot for immediate rollback",
+        "No extra platform components are needed"
+      ],
+      "tradeoffs": [
+        "Slots share plan capacity with production during validation",
+        "Requires Standard tier or higher"
+      ],
+      "watch": [
+        "Use swap with preview to validate with production settings before completing",
+        "Mark connection strings and settings that must stay with a slot as sticky",
+        "Standard allows 5 slots per app. Premium and Isolated allow 20",
+        "Run smoke tests against the staging slot in the pipeline before the swap"
+      ],
+      "alternatives": [
+        { "name": "Slot traffic percentage canary", "when": "Traffic volume is high enough to detect regressions from a small share." }
+      ],
+      "links": [
+        { "text": "App Service deployment slots", "url": "https://learn.microsoft.com/en-us/azure/app-service/deploy-staging-slots" }
+      ],
+      "guide": "operations"
+    },
+    "r_bluegreen_container_apps": {
+      "type": "result",
+      "title": "Blue-green with Container Apps revisions and labels",
+      "summary": "Run in multiple revision mode, deploy the new revision with zero traffic and a label, test it through the label URL, then move 100 percent of traffic.",
+      "why": [
+        "The new revision can be tested in production infrastructure before users see it",
+        "Switching back is a single traffic change while the old revision is still active"
+      ],
+      "tradeoffs": [
+        "Two revisions run during the release",
+        "Blue-green is assembled from revisions, labels and weights, so the pipeline owns the logic"
+      ],
+      "watch": [
+        "A dedicated deployment labels mode exists in preview",
+        "Deactivate the old revision after the bake period",
+        "Check that scale rules give the new revision enough replicas before the switch"
+      ],
+      "alternatives": [
+        { "name": "Single revision mode", "when": "Instant rollback is not needed and you want the platform to handle the switch." }
+      ],
+      "links": [
+        { "text": "Container Apps blue-green deployment", "url": "https://learn.microsoft.com/en-us/azure/container-apps/blue-green-deployment" }
+      ],
+      "guide": "operations"
+    },
+    "r_bluegreen_aks": {
+      "type": "result",
+      "title": "Blue-green on AKS",
+      "summary": "Run the new version as a second deployment and switch the service or route to it. For risky platform changes, stand up a second cluster and switch at Application Gateway, Front Door or DNS.",
+      "why": [
+        "The previous version keeps running untouched until you switch back or remove it",
+        "Cluster-level blue-green also covers Kubernetes version and add-on upgrades"
+      ],
+      "tradeoffs": [
+        "Double the pods, or double the cluster, during the release",
+        "Cluster-level blue-green needs full infrastructure as code and externalized state"
+      ],
+      "watch": [
+        "Blue-green node pool upgrade is in preview",
+        "Check quota and IP address space for the second set of nodes or pods",
+        "GitOps with the Argo CD or Flux extension keeps both environments consistent"
+      ],
+      "alternatives": [
+        { "name": "Kubernetes rolling update", "when": "The change is routine and rollback by redeploying is acceptable." }
+      ],
+      "links": [
+        { "text": "Blue-green deployment of AKS clusters", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/aks/blue-green-deployment-for-aks" }
+      ],
+      "guide": "containers"
+    },
+    "r_single_revision": {
+      "type": "result",
+      "title": "Container Apps single revision mode",
+      "summary": "Keep the default single revision mode. The platform starts the new revision, waits until it is ready, then moves traffic and retires the old one.",
+      "why": [
+        "Zero-downtime replacement with no pipeline logic",
+        "Only one revision is billed once the switch completes"
+      ],
+      "tradeoffs": [
+        "No side-by-side validation with production traffic",
+        "Rollback means deploying the previous image again"
+      ],
+      "watch": [
+        "Readiness probes must reflect real readiness, or traffic moves too early",
+        "Keep the previous image tag available for redeployment",
+        "Inactive revisions are retained up to a limit and can be reactivated"
+      ],
+      "alternatives": [
+        { "name": "Multiple revision mode", "when": "You need canary weights or instant rollback." }
+      ],
+      "links": [
+        { "text": "Container Apps revisions", "url": "https://learn.microsoft.com/en-us/azure/container-apps/revisions" }
+      ],
+      "guide": "operations"
+    },
+    "r_rolling_aks": {
+      "type": "result",
+      "title": "Kubernetes rolling update on AKS",
+      "summary": "Use the default Deployment rolling update with readiness probes, pod disruption budgets and sensible surge settings.",
+      "why": [
+        "Built into Kubernetes with no extra components",
+        "Replaces pods gradually while keeping capacity available"
+      ],
+      "tradeoffs": [
+        "Old and new versions serve traffic together during the rollout",
+        "Rollback is another rolling update, which takes minutes"
+      ],
+      "watch": [
+        "Without readiness probes a rolling update is an outage",
+        "Set pod disruption budgets so node upgrades do not remove all replicas",
+        "For node pools, Microsoft recommends a max surge of 33 percent for production"
+      ],
+      "alternatives": [
+        { "name": "Canary with a progressive delivery controller", "when": "Traffic and metrics are good enough to automate promotion." }
+      ],
+      "links": [
+        { "text": "AKS node pool rolling upgrades", "url": "https://learn.microsoft.com/en-us/azure/aks/upgrade-aks-node-pools-rolling" }
+      ],
+      "guide": "containers"
+    },
+    "r_rolling_vmss": {
+      "type": "result",
+      "title": "Virtual Machine Scale Sets rolling upgrade",
+      "summary": "Set the scale set upgrade policy to rolling so instances are upgraded in batches with health checks between batches, optionally with max surge.",
+      "why": [
+        "Microsoft describes rolling as the mode best suited to production",
+        "Batches and health checks stop a bad image from reaching every instance",
+        "Max surge creates new instances before removing old ones to hold capacity"
+      ],
+      "tradeoffs": [
+        "Slower than replacing everything at once",
+        "Rollback means rolling the previous image or model back through the set"
+      ],
+      "watch": [
+        "Requires the Application Health extension or a load balancer health probe",
+        "Automatic mode can take all instances down together. Do not use it in production",
+        "Tune batch size, pause time and maximum unhealthy percentage for your capacity headroom",
+        "Automatic operating system image upgrades are a separate setting"
+      ],
+      "alternatives": [
+        { "name": "Second scale set with weighted routing", "when": "You need instant rollback or a canary share of traffic." }
+      ],
+      "links": [
+        { "text": "Scale set upgrade policy modes", "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-upgrade-policy" },
+        { "text": "Configure rolling upgrades", "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-configure-rolling-upgrades" }
+      ],
+      "guide": "operations"
+    }
+  },
+  "sources": [
+    { "text": "Safe deployment practices", "url": "https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments" },
+    { "text": "App Service deployment slots", "url": "https://learn.microsoft.com/en-us/azure/app-service/deploy-staging-slots" },
+    { "text": "Container Apps revisions", "url": "https://learn.microsoft.com/en-us/azure/container-apps/revisions" },
+    { "text": "Scale set upgrade policy modes", "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-upgrade-policy" }
+  ]
+}

@@ -1,0 +1,302 @@
+{
+  "id": "functions-hosting-plan",
+  "title": "Choose an Azure Functions hosting plan",
+  "category": "architecture",
+  "summary": "Pick between Flex Consumption, Premium, Dedicated, Container Apps hosting and the legacy Consumption plan for a function app.",
+  "intro": "Use this tree once you have decided the code is an Azure Functions app. The programming model is the same on every plan, but scaling, cold start, networking, operating system and price differ. A function app cannot be moved between plans in place, so choose before the first production deployment.",
+  "assumptions": [
+    "The app uses Functions runtime version 4 and, for .NET, the isolated worker model. Support for the in-process model ended on 10 November 2026.",
+    "Limits quoted are from Microsoft's hosting comparison and can change. Check the linked pages.",
+    "An HTTP-triggered function must respond within 230 seconds on every plan."
+  ],
+  "start": "q_os",
+  "nodes": {
+    "q_os": {
+      "type": "question",
+      "text": "Does the code require Windows?",
+      "help": "For example .NET Framework, or PowerShell modules and libraries that only run on Windows. Flex Consumption and Container Apps hosting are Linux only.",
+      "options": [
+        { "label": "Yes, Windows is required", "next": "q_windows_needs" },
+        { "label": "No, Linux is fine", "next": "q_container" }
+      ]
+    },
+    "q_windows_needs": {
+      "type": "question",
+      "text": "Does the Windows app need private networking, no cold start, or executions longer than 10 minutes?",
+      "help": "The Windows Consumption plan has no virtual network integration or private endpoints, and a maximum timeout of 10 minutes.",
+      "options": [
+        { "label": "Yes, at least one of these", "next": "q_windows_existing" },
+        { "label": "No", "next": "r_consumption_windows" }
+      ]
+    },
+    "q_windows_existing": {
+      "type": "question",
+      "text": "Is there an existing Windows App Service plan with spare capacity that this app could share?",
+      "options": [
+        { "label": "Yes", "next": "r_dedicated" },
+        { "label": "No", "next": "r_premium" }
+      ]
+    },
+    "q_container": {
+      "type": "question",
+      "text": "Must the app be deployed as a custom container image, or does it need a GPU?",
+      "help": "A custom image is needed for OS-level dependencies or when the organization ships everything as containers.",
+      "options": [
+        { "label": "Yes", "next": "r_container_apps" },
+        { "label": "No, code deployment", "next": "q_duration" }
+      ]
+    },
+    "q_duration": {
+      "type": "question",
+      "text": "Must a single execution run longer than 60 minutes without interruption?",
+      "help": "Flex Consumption and Premium have no maximum timeout, but give executions a 60-minute grace period when an instance is scaled in. Durable Functions is the usual way to split long work.",
+      "options": [
+        { "label": "Yes, and it cannot be split up", "next": "r_dedicated" },
+        { "label": "No", "next": "q_existing" }
+      ]
+    },
+    "q_existing": {
+      "type": "question",
+      "text": "Must the app run on existing App Service capacity?",
+      "help": "Either a plan with unused headroom that is already paid for, or an App Service Environment that policy says all apps must use.",
+      "options": [
+        { "label": "Yes, an App Service Environment", "next": "r_dedicated_ase" },
+        { "label": "Yes, a plan with spare capacity", "next": "r_dedicated" },
+        { "label": "No", "next": "q_shared" }
+      ]
+    },
+    "q_shared": {
+      "type": "question",
+      "text": "Do several function apps need to share one plan, or do you need deployment slots?",
+      "help": "Flex Consumption allows one app per plan and has no deployment slots. Premium hosts many apps on shared warm instances and supports slots.",
+      "options": [
+        { "label": "Yes", "next": "r_premium" },
+        { "label": "No", "next": "q_load" }
+      ]
+    },
+    "q_load": {
+      "type": "question",
+      "text": "What does the load look like?",
+      "help": "Premium bills for at least one instance all the time and suits apps that run continuously. Flex Consumption bills per execution and suits variable load.",
+      "options": [
+        { "label": "Continuous and high most of the day", "next": "r_premium" },
+        { "label": "Variable, spiky or often idle", "next": "q_cold_start" }
+      ]
+    },
+    "q_cold_start": {
+      "type": "question",
+      "text": "Can callers tolerate an occasional cold start after idle periods?",
+      "help": "Queue and timer handlers usually can. User-facing HTTP APIs and synchronous integrations often cannot.",
+      "options": [
+        { "label": "Yes", "next": "r_flex" },
+        { "label": "No, latency sensitive", "next": "r_flex_always_ready" }
+      ]
+    },
+    "r_flex": {
+      "type": "result",
+      "title": "Flex Consumption plan",
+      "summary": "Host the app on Flex Consumption with on-demand instances only. It is Microsoft's recommended serverless plan: scale to zero, per-function scaling and virtual network support.",
+      "why": [
+        "Load is variable and cold starts are acceptable, so paying only per execution fits.",
+        "It scales out to 1,000 instances per function group, calculated per function.",
+        "Virtual network integration and private endpoints are supported, which the legacy Consumption plan lacks."
+      ],
+      "tradeoffs": [
+        "Linux only, one app per plan, no deployment slots.",
+        "Deployments use a site update strategy: recreate by default, rolling update by opt-in."
+      ],
+      "watch": [
+        "A regional memory quota per subscription limits total running instances. Request an increase for large estates.",
+        "Not available in every region.",
+        "The 2,048 MB instance size is the documented default for most scenarios. Size affects concurrency and cost.",
+        "Secure the host storage account with private endpoints and managed identity."
+      ],
+      "alternatives": [
+        { "name": "Flex Consumption with always-ready instances", "when": "Cold start becomes a problem for some functions." },
+        { "name": "Premium plan", "when": "Load becomes continuous or more apps should share capacity." }
+      ],
+      "links": [
+        { "text": "Azure Functions Flex Consumption plan", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan" },
+        { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+      ],
+      "guide": "compute"
+    },
+    "r_flex_always_ready": {
+      "type": "result",
+      "title": "Flex Consumption plan with always-ready instances",
+      "summary": "Host the app on Flex Consumption and configure always-ready instances for the latency-sensitive function groups. You keep event-driven scale and remove cold start where it matters.",
+      "why": [
+        "Always-ready instances are set per function or function group, so only the sensitive paths carry a standing cost.",
+        "Burst capacity above the always-ready count is still billed per execution.",
+        "Virtual network integration and private endpoints are supported."
+      ],
+      "tradeoffs": [
+        "Always-ready instances are billed continuously at a baseline rate with no free grant.",
+        "Linux only, one app per plan, no deployment slots."
+      ],
+      "watch": [
+        "Enabling zone redundancy keeps at least two always-ready instances per group, so the app no longer scales to zero.",
+        "Zone redundancy needs zone-redundant storage for the host storage account and is offered in listed regions only.",
+        "Always-ready instances count against the regional memory quota."
+      ],
+      "alternatives": [
+        { "name": "Premium plan", "when": "Most functions need warm capacity most of the time, or several apps should share it." },
+        { "name": "Flex Consumption on demand", "when": "Measured cold start turns out to be acceptable." }
+      ],
+      "links": [
+        { "text": "Azure Functions Flex Consumption plan", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan" },
+        { "text": "Reliability in Azure Functions", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-functions" }
+      ],
+      "guide": "compute"
+    },
+    "r_premium": {
+      "type": "result",
+      "title": "Premium plan (Elastic Premium)",
+      "summary": "Host the app on a Functions Premium plan. Prewarmed instances remove cold start, several apps can share the plan, and Windows and deployment slots are supported.",
+      "why": [
+        "The app needs Windows, shared capacity across apps, deployment slots or runs continuously.",
+        "Event-driven scale out to 100 instances with always-ready and prewarmed instances.",
+        "Virtual network integration, private endpoints and Hybrid Connections on Windows."
+      ],
+      "tradeoffs": [
+        "At least one instance is billed at all times, so there is no scale to zero.",
+        "Lower maximum scale-out than Flex Consumption, and lower still for Linux in some regions."
+      ],
+      "watch": [
+        "Enable runtime scale monitoring so triggers that read from inside a virtual network scale beyond the prewarmed count.",
+        "HTTP apps restricted to a private endpoint scale out to at most 20 instances.",
+        "Zone redundancy needs at least two always-ready instances and zone-redundant host storage.",
+        "Executions get a 60-minute grace period when an instance is scaled in."
+      ],
+      "alternatives": [
+        { "name": "Flex Consumption", "when": "The app can run on Linux as a single app per plan. It is usually cheaper for variable load." },
+        { "name": "Dedicated plan", "when": "An existing App Service plan has spare capacity." }
+      ],
+      "links": [
+        { "text": "Azure Functions Premium plan", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-premium-plan" },
+        { "text": "Azure Functions networking options", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-networking-options" }
+      ],
+      "guide": "compute"
+    },
+    "r_dedicated": {
+      "type": "result",
+      "title": "Dedicated plan (App Service plan) with Always On",
+      "summary": "Run the function app on an App Service plan at normal plan rates with Always On enabled. Microsoft positions it for long-running work where Durable Functions cannot be used, and for reusing capacity you already pay for.",
+      "why": [
+        "Existing plan capacity is reused, or an execution must run for a long time on a stable instance.",
+        "Cost is fixed and predictable.",
+        "All App Service networking features are available."
+      ],
+      "tradeoffs": [
+        "No event-driven scaling. Scale is manual or rule-based and slower than Premium.",
+        "Function apps compete with web apps on the same plan for CPU and memory."
+      ],
+      "watch": [
+        "Without Always On the runtime goes idle after a few minutes without traffic.",
+        "Automatic scaling on the App Service plan is disabled when function apps share the plan.",
+        "During platform updates only HTTP-triggered executions get a grace period, of 10 minutes. Make long work restartable.",
+        "Free and Shared tiers are not supported."
+      ],
+      "alternatives": [
+        { "name": "Container Apps jobs", "when": "The long-running work is not really event-driven function code." },
+        { "name": "Premium plan", "when": "The app needs event-driven scale on Windows or Linux." },
+        { "name": "Durable Functions on Flex Consumption", "when": "The long work can be split into orchestrated activities." }
+      ],
+      "links": [
+        { "text": "Dedicated hosting plans for Azure Functions", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/dedicated-plan" }
+      ],
+      "guide": "compute"
+    },
+    "r_dedicated_ase": {
+      "type": "result",
+      "title": "Dedicated plan in an App Service Environment v3",
+      "summary": "Run the function app on an Isolated plan inside the existing App Service Environment v3, alongside the organization's other isolated apps.",
+      "why": [
+        "Policy requires single-tenant compute inside your own subnet.",
+        "Isolated plans scale to 100 instances and offer large memory sizes.",
+        "The environment has no platform networking dependencies in your virtual network, so egress rules cover only what the app calls."
+      ],
+      "tradeoffs": [
+        "Isolated tier pricing is higher, and scale is manual or rule-based.",
+        "The app shares environment-wide instance limits with everything else hosted there."
+      ],
+      "watch": [
+        "Enable Always On.",
+        "Check whether private endpoints and virtual network integration on Flex Consumption or Premium would meet the same policy at lower cost.",
+        "Zone redundancy is set on both the environment and the plan."
+      ],
+      "alternatives": [
+        { "name": "Flex Consumption with private endpoints", "when": "The isolation requirement is private networking and not single-tenant compute." },
+        { "name": "Premium plan", "when": "Event-driven scale is needed and policy allows multitenant compute." }
+      ],
+      "links": [
+        { "text": "App Service Environment overview", "url": "https://learn.microsoft.com/en-us/azure/app-service/environment/overview" },
+        { "text": "Dedicated hosting plans for Azure Functions", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/dedicated-plan" }
+      ],
+      "guide": "compute"
+    },
+    "r_container_apps": {
+      "type": "result",
+      "title": "Azure Functions on Container Apps",
+      "summary": "Deploy the function app as a container in Azure Container Apps using the native Functions kind. Scale rules are generated from your triggers, and the app can scale to zero and use GPUs.",
+      "why": [
+        "A custom image or GPU is required.",
+        "The functions run beside other containers in one environment with shared networking and identity.",
+        "It is the fully supported container option without managing Kubernetes."
+      ],
+      "tradeoffs": [
+        "No deployment slots. Use revisions for releases.",
+        "Each revision needs its own storage account, and Functions proxies are not supported."
+      ],
+      "watch": [
+        "With minimum replicas at zero, cold start includes image pull.",
+        "Durable Functions autoscaling supports the Durable Task Scheduler and SQL Server backends.",
+        "Networking, zone redundancy and limits are those of the Container Apps environment.",
+        "Avoid the legacy integration through the App Service resource provider for new apps."
+      ],
+      "alternatives": [
+        { "name": "Premium plan with a custom Linux container", "when": "You need deployment slots or other App Service features." },
+        { "name": "Flex Consumption container image (preview)", "when": "You only need OS-level dependencies and can accept preview limits." },
+        { "name": "Functions on AKS with KEDA", "when": "You already run AKS and accept community-level support for this hosting model." }
+      ],
+      "links": [
+        { "text": "Azure Functions on Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/functions-overview" },
+        { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+      ],
+      "guide": "compute"
+    },
+    "r_consumption_windows": {
+      "type": "result",
+      "title": "Consumption plan on Windows (legacy)",
+      "summary": "Keep or place the app on the Windows Consumption plan, the only serverless option that supports Windows. Microsoft labels the plan legacy, so treat this as a holding position and plan a move to Linux on Flex Consumption.",
+      "why": [
+        "The code depends on Windows and needs none of the features the plan lacks.",
+        "Billing is per execution with scale to zero."
+      ],
+      "tradeoffs": [
+        "No virtual network integration and no private endpoints.",
+        "Maximum execution time of 10 minutes and a lower scale limit than Flex Consumption."
+      ],
+      "watch": [
+        "It cannot connect to a storage account secured behind a virtual network.",
+        "No availability zone support.",
+        "Linux Consumption retires on 30 September 2028. Windows is not affected yet, but new features go to Flex Consumption.",
+        "Moving to Flex Consumption means a new app on Linux, not an in-place change."
+      ],
+      "alternatives": [
+        { "name": "Flex Consumption", "when": "The Windows dependency can be removed, for example by moving from .NET Framework to modern .NET." },
+        { "name": "Premium plan on Windows", "when": "The app needs private networking, no cold start or longer executions." }
+      ],
+      "links": [
+        { "text": "Azure Functions Consumption plan hosting (legacy)", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/consumption-plan" },
+        { "text": "Migrate Consumption plan apps to Flex Consumption", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/migration/migrate-plan-consumption-to-flex" }
+      ],
+      "guide": "compute"
+    }
+  },
+  "sources": [
+    { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" },
+    { "text": "Azure Functions Flex Consumption plan", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan" },
+    { "text": "Reliability in Azure Functions", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-functions" }
+  ]
+}

@@ -1,0 +1,598 @@
+{
+  "id": "hybrid-connectivity",
+  "title": "Choose hybrid connectivity",
+  "category": "networking",
+  "summary": "ExpressRoute (and which resiliency model), site-to-site VPN, SD-WAN, or a combination, for connecting sites to Azure.",
+  "intro": "Use this tree for each site or group of sites that must reach Azure. Know the traffic volume, the latency tolerance, the criticality of the workloads that depend on the link, and any rule about using the public internet.",
+  "assumptions": [
+    "Resiliency models (maximum, high, standard) are Microsoft's ExpressRoute terms.",
+    "Gateways use zone-redundant SKUs. Non-zonal VPN gateway SKUs are no longer available for new deployments."
+  ],
+  "start": "q_scope",
+  "nodes": {
+    "q_scope": {
+      "type": "question",
+      "text": "What are you connecting to Azure?",
+      "options": [
+        {
+          "label": "Individual users or administrators",
+          "next": "r_p2s"
+        },
+        {
+          "label": "Sites or data centers",
+          "next": "q_no_internet"
+        }
+      ]
+    },
+    "q_no_internet": {
+      "type": "question",
+      "text": "Is there a requirement that this traffic must not cross the public internet?",
+      "help": "Check what the requirement really says. Many accept encrypted tunnels over the internet, and many others only require private connectivity for specific data.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_direct"
+        },
+        {
+          "label": "No",
+          "next": "q_sites"
+        }
+      ]
+    },
+    "q_sites": {
+      "type": "question",
+      "text": "How many sites, and do they already run SD-WAN?",
+      "options": [
+        {
+          "label": "Many branches on SD-WAN",
+          "next": "q_sdwan_private"
+        },
+        {
+          "label": "Many branches, no SD-WAN",
+          "next": "r_vwan_s2s"
+        },
+        {
+          "label": "One or a few sites",
+          "next": "q_traffic"
+        }
+      ]
+    },
+    "q_sdwan_private": {
+      "type": "question",
+      "text": "Do the main data centers also need private, predictable connectivity for heavy or latency-sensitive traffic?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_sdwan_er"
+        },
+        {
+          "label": "No",
+          "next": "r_sdwan_internet"
+        }
+      ]
+    },
+    "q_traffic": {
+      "type": "question",
+      "text": "What does the traffic between the site and Azure look like?",
+      "options": [
+        {
+          "label": "Light and latency-tolerant",
+          "next": "r_s2s_vpn"
+        },
+        {
+          "label": "Heavy, steady or latency-sensitive",
+          "next": "q_time"
+        }
+      ]
+    },
+    "q_time": {
+      "type": "question",
+      "text": "Is connectivity needed before a circuit can be ordered and delivered?",
+      "options": [
+        {
+          "label": "Yes, within days",
+          "next": "r_vpn_then_er"
+        },
+        {
+          "label": "No",
+          "next": "q_direct"
+        }
+      ]
+    },
+    "q_direct": {
+      "type": "question",
+      "text": "Do you need 10 Gbps or more, MACsec encryption at the edge, or many circuits carved from your own ports?",
+      "help": "These point to ExpressRoute Direct, where you own port pairs on the Microsoft edge.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_er_direct"
+        },
+        {
+          "label": "No",
+          "next": "q_criticality"
+        }
+      ]
+    },
+    "q_criticality": {
+      "type": "question",
+      "text": "How critical is the most important workload that depends on this link?",
+      "help": "Size the design for the most critical dependent workload, not the average one.",
+      "options": [
+        {
+          "label": "Mission-critical",
+          "next": "r_er_max"
+        },
+        {
+          "label": "Business-critical",
+          "next": "q_metro"
+        },
+        {
+          "label": "Can run degraded for a while",
+          "next": "q_backup"
+        }
+      ]
+    },
+    "q_metro": {
+      "type": "question",
+      "text": "Is an outage that takes out both peering locations in one metro area an accepted risk?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_er_metro"
+        },
+        {
+          "label": "No",
+          "next": "r_er_max"
+        }
+      ]
+    },
+    "q_backup": {
+      "type": "question",
+      "text": "Is an encrypted tunnel over the internet acceptable as the backup path?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_er_std_vpn"
+        },
+        {
+          "label": "No",
+          "next": "r_er_metro"
+        }
+      ]
+    },
+    "r_p2s": {
+      "type": "result",
+      "title": "Point-to-site VPN, or identity-aware private access",
+      "summary": "Use point-to-site VPN on a VPN gateway or Virtual WAN hub with Microsoft Entra ID authentication for administrators and small user groups. For broad workforce access, evaluate identity-aware private access in place of network VPN.",
+      "why": [
+        "Users are not sites: per-user authentication and Conditional Access matter more than throughput.",
+        "OpenVPN with Microsoft Entra ID authentication gives per-user control."
+      ],
+      "tradeoffs": [
+        "Network-level VPN gives broad reach unless you segment with user groups and address pools.",
+        "Client software to deploy and keep current."
+      ],
+      "watch": [
+        "The Azure VPN Client for Linux (preview) was retired on August 31, 2026.",
+        "Virtual WAN user VPN scales far higher than a classic VPN gateway."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Bastion",
+          "when": "The need is administrator access to virtual machines only."
+        },
+        {
+          "name": "Microsoft Entra Private Access",
+          "when": "You want per-application access for the workforce without a network tunnel."
+        }
+      ],
+      "links": [
+        {
+          "text": "About point-to-site VPN",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/point-to-site-about"
+        },
+        {
+          "text": "Secure networks with Zero Trust",
+          "url": "https://learn.microsoft.com/en-us/security/zero-trust/deploy/networks"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_vwan_s2s": {
+      "type": "result",
+      "title": "Site-to-site VPN at scale on Virtual WAN",
+      "summary": "Terminate branch IPsec tunnels on a Virtual WAN hub VPN gateway. It supports up to 1,000 connections per hub, far beyond a classic VPN gateway.",
+      "why": [
+        "A classic VPN gateway tops out at 100 tunnels on its largest SKUs.",
+        "Virtual WAN adds branch-to-branch and branch-to-ExpressRoute transit without extra design."
+      ],
+      "tradeoffs": [
+        "Performance follows the internet path at each branch.",
+        "Virtual WAN hub, scale unit and connection unit charges apply."
+      ],
+      "watch": [
+        "Each connection is limited per tunnel regardless of the gateway aggregate.",
+        "Use two internet links or two devices at sites that matter."
+      ],
+      "alternatives": [
+        {
+          "name": "Classic VPN gateway (VpnGw AZ SKUs)",
+          "when": "Fewer than about 30 sites and an existing hub virtual network."
+        },
+        {
+          "name": "SD-WAN",
+          "when": "Branches need application-aware path selection across several links."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Azure Virtual WAN?",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about"
+        },
+        {
+          "text": "Choose a solution to connect an on-premises network to Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/hybrid-networking/hybrid-connectivity-options"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_sdwan_internet": {
+      "type": "result",
+      "title": "SD-WAN over the internet, integrated with the Azure hub",
+      "summary": "Extend the existing SD-WAN overlay to Azure. In Virtual WAN, use the vendor's appliance in the hub if it is a listed partner. In a hub virtual network, run the appliances with Azure Route Server.",
+      "why": [
+        "Azure becomes another site on an overlay the organization already operates.",
+        "Vendor path selection and encryption apply end to end when the same vendor's appliance runs in Azure."
+      ],
+      "tradeoffs": [
+        "An appliance in Azure to license, size and keep available.",
+        "Throughput is bounded by the appliance, and performance by the internet underlay."
+      ],
+      "watch": [
+        "A virtual hub holds one integrated appliance, and an SD-WAN appliance cannot share a hub with a separate third-party firewall.",
+        "If branches only build standard IPsec to the Azure VPN gateway, vendor path optimization stops at the branch.",
+        "Check the current Virtual WAN partner list."
+      ],
+      "alternatives": [
+        {
+          "name": "Site-to-site VPN on Virtual WAN",
+          "when": "You do not need SD-WAN features inside Azure."
+        },
+        {
+          "name": "SD-WAN over ExpressRoute",
+          "when": "Data centers need predictable performance."
+        }
+      ],
+      "links": [
+        {
+          "text": "SD-WAN connectivity architecture with Azure Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/sd-wan-connectivity-architecture"
+        },
+        {
+          "text": "SD-WAN integration with Azure hub-and-spoke network topologies",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/sd-wan-integration-hub-spoke-network-topologies"
+        },
+        {
+          "text": "About NVAs in a Virtual WAN hub",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-nva-hub"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_sdwan_er": {
+      "type": "result",
+      "title": "ExpressRoute for data centers, SD-WAN for branches",
+      "summary": "Connect data centers with ExpressRoute sized to their criticality, and bring branches in over the SD-WAN overlay. Optionally run the overlay across ExpressRoute as one of its underlays.",
+      "why": [
+        "Heavy and latency-sensitive data center traffic gets a private, predictable path.",
+        "Branches keep the operating model they already have."
+      ],
+      "tradeoffs": [
+        "Two routing domains (overlay and underlay) to keep apart.",
+        "If the overlay runs over ExpressRoute, the appliance becomes the throughput ceiling on that circuit."
+      ],
+      "watch": [
+        "Leaking routes between overlay and underlay causes loops and asymmetric paths.",
+        "Microsoft's SD-WAN guidance recommends Microsoft peering as the ExpressRoute underlay for tunnels, despite more complex prerequisites.",
+        "Choose the ExpressRoute resiliency model for the data centers separately."
+      ],
+      "alternatives": [
+        {
+          "name": "ExpressRoute only",
+          "when": "Branches reach Azure through the data center and that dependency is acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "SD-WAN integration with Azure hub-and-spoke network topologies",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/sd-wan-integration-hub-spoke-network-topologies"
+        },
+        {
+          "text": "Design and architect Azure ExpressRoute for resiliency",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+        },
+        {
+          "text": "SD-WAN connectivity architecture with Azure Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/sd-wan-connectivity-architecture"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_s2s_vpn": {
+      "type": "result",
+      "title": "Site-to-site VPN, zone-redundant gateway in active-active mode",
+      "summary": "Use a VpnGw AZ SKU sized to the throughput you need, in active-active mode with BGP, and two tunnels from the on-premises side.",
+      "why": [
+        "Light, latency-tolerant traffic does not justify a private circuit.",
+        "Deployed in hours to days and encrypted by default."
+      ],
+      "tradeoffs": [
+        "Latency and throughput vary with the internet path.",
+        "Aggregate gateway throughput is a benchmark, and one tunnel carries much less."
+      ],
+      "watch": [
+        "Do not use the Basic SKU for production: no BGP and no zone redundancy.",
+        "Design documents that name VpnGw1 to VpnGw5 without AZ are out of date.",
+        "The SLA covers the Azure gateway only, not your device or the internet."
+      ],
+      "alternatives": [
+        {
+          "name": "ExpressRoute",
+          "when": "Traffic grows, latency matters, or criticality rises."
+        },
+        {
+          "name": "Virtual WAN VPN",
+          "when": "The number of sites grows past what one gateway supports."
+        }
+      ],
+      "links": [
+        {
+          "text": "About VPN Gateway SKUs",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/about-gateway-skus"
+        },
+        {
+          "text": "Design highly available gateway connectivity",
+          "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-highlyavailable"
+        },
+        {
+          "text": "Choose a solution to connect an on-premises network to Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/hybrid-networking/hybrid-connectivity-options"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_vpn_then_er": {
+      "type": "result",
+      "title": "Site-to-site VPN now, ExpressRoute when delivered",
+      "summary": "Start with an active-active site-to-site VPN and order ExpressRoute in parallel. When the circuit arrives, run both in coexistence and decide whether the VPN stays as a backup.",
+      "why": [
+        "VPN is available within days, while a circuit depends on a provider.",
+        "Coexistence on one GatewaySubnet lets you move without re-architecting."
+      ],
+      "tradeoffs": [
+        "Workloads run on internet-grade performance until the circuit is live.",
+        "Two gateways to pay for during and possibly after the transition."
+      ],
+      "watch": [
+        "Create a GatewaySubnet of /27 or larger now so both gateways fit.",
+        "Use a route-based VPN gateway, not Basic, or coexistence is not possible.",
+        "Decide the ExpressRoute resiliency model before ordering, not after."
+      ],
+      "alternatives": [
+        {
+          "name": "ExpressRoute only, with a later start date",
+          "when": "Internet transit is not allowed even temporarily."
+        }
+      ],
+      "links": [
+        {
+          "text": "Configure ExpressRoute and site-to-site coexisting connections",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-howto-coexist-resource-manager"
+        },
+        {
+          "text": "Using S2S VPN as a backup for ExpressRoute private peering",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/use-s2s-vpn-as-backup-for-expressroute-privatepeering"
+        },
+        {
+          "text": "Design and architect Azure ExpressRoute for resiliency",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_er_direct": {
+      "type": "result",
+      "title": "ExpressRoute Direct, port pairs in two peering locations",
+      "summary": "Use ExpressRoute Direct for very high bandwidth, MACsec or many circuits. For anything critical, take port pairs in two peering locations and build circuits on both.",
+      "why": [
+        "Direct offers 10 Gbps and 100 Gbps port pairs, with 400 Gbps in limited locations.",
+        "MACsec is available only on ExpressRoute Direct.",
+        "FastPath support for peered networks, user-defined routes and Private Link depends on Direct."
+      ],
+      "tradeoffs": [
+        "You own the ports and pay for them regardless of circuit use.",
+        "You manage the physical cross-connects and MACsec keys."
+      ],
+      "watch": [
+        "A MACsec key mismatch takes the link down: store and rotate keys carefully in Key Vault.",
+        "The gateway is still a ceiling unless FastPath applies: consider the scalable gateway.",
+        "One port pair in one location is still standard resiliency."
+      ],
+      "alternatives": [
+        {
+          "name": "Provider circuits with maximum resiliency",
+          "when": "Bandwidth is 10 Gbps or less and MACsec is not required."
+        },
+        {
+          "name": "IPsec over ExpressRoute",
+          "when": "Encryption is needed without Direct, at lower throughput."
+        }
+      ],
+      "links": [
+        {
+          "text": "About ExpressRoute Direct",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-erdirect-about"
+        },
+        {
+          "text": "ExpressRoute encryption",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-encryption"
+        },
+        {
+          "text": "About ExpressRoute FastPath",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/about-fastpath"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_er_max": {
+      "type": "result",
+      "title": "ExpressRoute with maximum resiliency",
+      "summary": "Two circuits in two different peering locations, each sized to carry the full load, on zone-redundant gateways. This is Microsoft's recommendation for business-critical and mission-critical workloads.",
+      "why": [
+        "Survives the loss of a whole peering location or a provider failure at one site.",
+        "A second circuit, unlike VPN backup, keeps performance and also protects Microsoft peering."
+      ],
+      "tradeoffs": [
+        "Roughly double the circuit cost, and more routing to manage.",
+        "Needs matching diversity on-premises to be worth it."
+      ],
+      "watch": [
+        "Use different providers or get physical path diversity confirmed.",
+        "Run all links active-active with BFD, and test failover with Resiliency Validation.",
+        "Choose the circuit SKU separately: Local near the region for heavy egress, Standard within a geopolitical area, Premium only for global reach or higher route limits.",
+        "For regional disaster recovery, land circuits on gateways in two regions."
+      ],
+      "alternatives": [
+        {
+          "name": "High resiliency (ExpressRoute Metro)",
+          "when": "A metro-wide outage is an accepted risk."
+        },
+        {
+          "name": "ExpressRoute Direct",
+          "when": "You need 10 Gbps or more, or MACsec."
+        }
+      ],
+      "links": [
+        {
+          "text": "Design and architect Azure ExpressRoute for resiliency",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+        },
+        {
+          "text": "ExpressRoute Resiliency Validation",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/resiliency-validation"
+        },
+        {
+          "text": "About ExpressRoute virtual network gateways",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-about-virtual-network-gateways"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_er_metro": {
+      "type": "result",
+      "title": "ExpressRoute with high resiliency (ExpressRoute Metro)",
+      "summary": "One circuit whose two links land in two peering locations in the same metro area, on a zone-redundant gateway.",
+      "why": [
+        "Removes the single-building risk of a standard circuit without a second circuit.",
+        "Fits business-critical workloads where a metro-wide event is an accepted risk."
+      ],
+      "tradeoffs": [
+        "No protection against an event that affects the whole metro area.",
+        "Available only in metros and with providers that support it."
+      ],
+      "watch": [
+        "Resiliency Validation does not yet cover Metro circuits.",
+        "Confirm that the provider's own paths to the two locations are diverse.",
+        "Choose the circuit SKU (Local, Standard, Premium) by reach and route scale, not for resilience."
+      ],
+      "alternatives": [
+        {
+          "name": "Maximum resiliency",
+          "when": "The workload is mission-critical or a metro outage is not acceptable."
+        },
+        {
+          "name": "Standard resiliency with VPN backup",
+          "when": "Degraded operation over the internet is acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "About ExpressRoute Metro",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/metro"
+        },
+        {
+          "text": "Design and architect Azure ExpressRoute for resiliency",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+        },
+        {
+          "text": "ExpressRoute FAQ",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-faqs"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    },
+    "r_er_std_vpn": {
+      "type": "result",
+      "title": "ExpressRoute standard resiliency with site-to-site VPN backup",
+      "summary": "One circuit in one peering location, with an active-active VPN gateway in coexistence as the backup path for private peering.",
+      "why": [
+        "The workload can run degraded, so the cost of a second circuit is hard to justify.",
+        "The VPN path covers loss of the peering location or provider."
+      ],
+      "tradeoffs": [
+        "Backup performance is internet-grade: lower bandwidth and variable latency.",
+        "Microsoft does not recommend VPN backup for latency-sensitive, bandwidth-intensive or mission-critical workloads."
+      ],
+      "watch": [
+        "The backup is idle until needed, so test failover on a schedule.",
+        "VPN backup does not cover services reached over Microsoft peering.",
+        "Make route preference match in both directions or flows become asymmetric.",
+        "In some locations Microsoft blocks new standard-resiliency circuits where Metro is available."
+      ],
+      "alternatives": [
+        {
+          "name": "High resiliency (ExpressRoute Metro)",
+          "when": "The backup must not use the internet or must keep performance."
+        },
+        {
+          "name": "Site-to-site VPN only",
+          "when": "Traffic is light enough that the circuit is not needed."
+        }
+      ],
+      "links": [
+        {
+          "text": "Using S2S VPN as a backup for ExpressRoute private peering",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/use-s2s-vpn-as-backup-for-expressroute-privatepeering"
+        },
+        {
+          "text": "Design and architect Azure ExpressRoute for resiliency",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+        },
+        {
+          "text": "Configure ExpressRoute and site-to-site coexisting connections",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-howto-coexist-resource-manager"
+        }
+      ],
+      "guide": "hybrid-connectivity"
+    }
+  },
+  "sources": [
+    {
+      "text": "Choose a solution to connect an on-premises network to Azure",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/hybrid-networking/hybrid-connectivity-options"
+    },
+    {
+      "text": "Design and architect Azure ExpressRoute for resiliency",
+      "url": "https://learn.microsoft.com/en-us/azure/expressroute/design-architecture-for-resiliency"
+    },
+    {
+      "text": "About VPN Gateway SKUs",
+      "url": "https://learn.microsoft.com/en-us/azure/vpn-gateway/about-gateway-skus"
+    },
+    {
+      "text": "SD-WAN connectivity architecture with Azure Virtual WAN",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/sd-wan-connectivity-architecture"
+    }
+  ]
+}

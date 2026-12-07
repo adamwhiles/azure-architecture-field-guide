@@ -1,0 +1,547 @@
+{
+  "id": "firewall-inspection",
+  "title": "Choose a firewall and inspection model",
+  "category": "security",
+  "summary": "Azure Firewall (which SKU), a third-party NGFW (which deployment model), on-premises inspection for now, or a hybrid split.",
+  "intro": "Use this tree to decide where traffic from Azure workloads is inspected and by what. Know the topology (Virtual WAN or hub virtual network), the mandatory inspection features, and whether an existing firewall vendor must be kept.",
+  "assumptions": [
+    "Inbound web traffic is protected by a web application firewall on Application Gateway or Azure Front Door, which this tree does not cover.",
+    "Network security groups provide baseline segmentation in every option."
+  ],
+  "start": "q_current",
+  "nodes": {
+    "q_current": {
+      "type": "question",
+      "text": "Where is traffic from Azure workloads inspected today?",
+      "options": [
+        {
+          "label": "On-premises firewalls, by hairpin",
+          "next": "q_tolerance"
+        },
+        {
+          "label": "In Azure, or nowhere yet",
+          "next": "q_must_vendor"
+        }
+      ]
+    },
+    "q_tolerance": {
+      "type": "question",
+      "text": "Can every current workload tolerate the added latency and the dependency on the data center for outbound access?",
+      "help": "Check services that need direct control plane access, latency-sensitive or streaming workloads, and any recovery time objective shorter than the data center's own.",
+      "options": [
+        {
+          "label": "Yes, for now",
+          "next": "r_keep_onprem"
+        },
+        {
+          "label": "No, some cannot",
+          "next": "q_ready"
+        }
+      ]
+    },
+    "q_ready": {
+      "type": "question",
+      "text": "Is the target firewall product for Azure chosen, procured and ready to deploy?",
+      "options": [
+        {
+          "label": "No, still pending",
+          "next": "r_hybrid_split"
+        },
+        {
+          "label": "Yes",
+          "next": "q_must_vendor"
+        }
+      ]
+    },
+    "q_must_vendor": {
+      "type": "question",
+      "text": "Do you need user-identity policy, vendor-specific inspection, or one rule base shared with on-premises firewalls?",
+      "help": "Azure Firewall rules use IP addresses, FQDNs, URLs, service tags and web categories. They do not use user identity.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_topology"
+        },
+        {
+          "label": "No",
+          "next": "q_az_features"
+        }
+      ]
+    },
+    "q_az_features": {
+      "type": "question",
+      "text": "Do you need TLS inspection, intrusion detection and prevention, or URL path filtering?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_azfw_premium"
+        },
+        {
+          "label": "No",
+          "next": "q_az_size"
+        }
+      ]
+    },
+    "q_az_size": {
+      "type": "question",
+      "text": "Is this a small environment: under 250 Mbps, no DNS proxy, no FQDN filtering in network rules?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_azfw_basic"
+        },
+        {
+          "label": "No",
+          "next": "r_azfw_standard"
+        }
+      ]
+    },
+    "q_topology": {
+      "type": "question",
+      "text": "Which topology will host the firewall?",
+      "options": [
+        {
+          "label": "Virtual WAN",
+          "next": "q_sdwan_in_hub"
+        },
+        {
+          "label": "Customer-managed hub virtual network",
+          "next": "r_nva_hub_vnet"
+        }
+      ]
+    },
+    "q_sdwan_in_hub": {
+      "type": "question",
+      "text": "Does the virtual hub already hold, or need, an integrated SD-WAN connectivity appliance?",
+      "help": "A hub holds one integrated appliance, and an SD-WAN appliance cannot share a hub with a separate third-party firewall or SaaS firewall.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_nva_spoke"
+        },
+        {
+          "label": "No",
+          "next": "q_vwan_vendor"
+        }
+      ]
+    },
+    "q_vwan_vendor": {
+      "type": "question",
+      "text": "Is your firewall vendor available inside the Virtual WAN hub?",
+      "help": "Integrated NGFW appliances: Check Point, Fortinet, Cisco. SaaS: Palo Alto Networks Cloud NGFW. Check the current list on Microsoft Learn.",
+      "options": [
+        {
+          "label": "Yes, as a SaaS firewall",
+          "next": "r_saas_hub"
+        },
+        {
+          "label": "Yes, as an integrated appliance",
+          "next": "r_nva_in_hub"
+        },
+        {
+          "label": "No",
+          "next": "r_nva_spoke"
+        }
+      ]
+    },
+    "r_keep_onprem": {
+      "type": "result",
+      "title": "Keep on-premises inspection for now, with guardrails and an end date",
+      "summary": "Stay with the hairpin while it works, but reduce its load and risk: move platform service access to private endpoints, add documented bypass routes, back the route with network security group rules, and agree a date to move inspection into Azure.",
+      "why": [
+        "Current workloads tolerate the latency and the dependency.",
+        "Existing controls, rule base and audit trail are reused while the target is prepared."
+      ],
+      "tradeoffs": [
+        "Azure outbound connectivity is only as available as the WAN, the data center and its firewalls.",
+        "Circuit and on-premises firewall capacity must grow with Azure usage.",
+        "Each new workload has to be checked against the pattern."
+      ],
+      "watch": [
+        "If the default route is withdrawn the design can fail open: add outbound deny rules.",
+        "Ask every new workload about control plane dependencies, streaming and latency budget.",
+        "Turn on virtual network flow logs now: you will need the data for the migration."
+      ],
+      "alternatives": [
+        {
+          "name": "Hybrid split using Azure Firewall",
+          "when": "The first workload arrives that cannot tolerate the hairpin."
+        },
+        {
+          "name": "Routing intent with a firewall in the hub",
+          "when": "The target product is ready."
+        }
+      ],
+      "links": [
+        {
+          "text": "ExpressRoute routing requirements",
+          "url": "https://learn.microsoft.com/en-us/azure/expressroute/expressroute-routing"
+        },
+        {
+          "text": "Internet access options and forced tunneling in Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-internet-routing"
+        },
+        {
+          "text": "Virtual network traffic routing",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_hybrid_split": {
+      "type": "result",
+      "title": "Hybrid split: Azure Firewall for Azure-originated flows, on-premises for the rest",
+      "summary": "Use the Azure Firewall you already have for selected flows now: internet egress from Azure with an internet traffic policy, or east-west with a private traffic policy in forced tunnel mode. On-premises firewalls keep inspecting traffic bound for on-premises.",
+      "why": [
+        "Removes the hairpin for the flows that suffer most without waiting for the final product decision.",
+        "Azure Firewall can coexist in a hub with an SD-WAN appliance or with a later third-party firewall."
+      ],
+      "tradeoffs": [
+        "Two rule bases during the transition, and a clear split of ownership is needed.",
+        "Routing intent applies to the whole hub, not to selected virtual networks."
+      ],
+      "watch": [
+        "Routing intent requires removing custom route tables, and removing it later does not restore them.",
+        "A private traffic policy also sends on-premises-bound traffic through Azure Firewall: make one firewall permissive for that traffic to avoid double policy.",
+        "On-premises must not advertise routes more specific than the default route.",
+        "Enable network policies on private endpoint subnets to avoid asymmetric flows."
+      ],
+      "alternatives": [
+        {
+          "name": "Keep on-premises inspection",
+          "when": "The affected workloads can be fixed with private endpoints and bypass routes alone."
+        },
+        {
+          "name": "Third-party NGFW in Azure",
+          "when": "The product is ready and the split would be short-lived."
+        }
+      ],
+      "links": [
+        {
+          "text": "Routing intent and routing policies",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies"
+        },
+        {
+          "text": "Internet access options and forced tunneling in Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-internet-routing"
+        },
+        {
+          "text": "Azure Firewall forced tunneling",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/forced-tunneling"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_azfw_premium": {
+      "type": "result",
+      "title": "Azure Firewall Premium",
+      "summary": "Deploy Azure Firewall Premium in the hub or secured virtual hub with a shared Firewall Policy, and enable TLS inspection and IDPS where policy requires them.",
+      "why": [
+        "The only Azure Firewall SKU with TLS inspection, signature-based IDPS and URL path filtering.",
+        "Managed, zone-redundant and autoscaling, with policy as an Azure resource.",
+        "A native next hop for Virtual WAN routing intent."
+      ],
+      "tradeoffs": [
+        "Higher fixed cost than Standard.",
+        "No user-identity policy, and a separate rule base from any on-premises vendor."
+      ],
+      "watch": [
+        "TLS inspection needs a certificate authority trusted by clients, and exclusions for services that forbid it.",
+        "Long-lived connections can drop on scale-in or maintenance.",
+        "In a Virtual WAN hub use a /22 or larger hub address space and add public IP addresses for SNAT."
+      ],
+      "alternatives": [
+        {
+          "name": "Third-party NGFW",
+          "when": "A vendor-specific feature turns out to be mandatory."
+        },
+        {
+          "name": "Azure Firewall Standard",
+          "when": "TLS inspection and IDPS are not required after all."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall Premium features",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/premium-features"
+        },
+        {
+          "text": "Azure Firewall features by SKU",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/features-by-sku"
+        },
+        {
+          "text": "Secured virtual hubs and hub virtual networks compared",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall-manager/vhubs-and-vnets"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_azfw_standard": {
+      "type": "result",
+      "title": "Azure Firewall Standard",
+      "summary": "Deploy Azure Firewall Standard with a shared Firewall Policy for FQDN-based egress control, network rules between spokes and threat intelligence filtering.",
+      "why": [
+        "Covers FQDN filtering, web categories, DNS proxy and threat intelligence in deny mode.",
+        "Scales up to 30 Gbps without design effort."
+      ],
+      "tradeoffs": [
+        "No TLS inspection, IDPS or URL path filtering.",
+        "Hourly and per-GB charges for each hub."
+      ],
+      "watch": [
+        "Single connections are limited to about 1 Gbps: Premium raises that.",
+        "Each hub needs its own firewall, but one policy can serve all.",
+        "Can be changed to Premium in place."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall Premium",
+          "when": "A requirement for TLS inspection or IDPS appears."
+        },
+        {
+          "name": "Azure Firewall Basic",
+          "when": "The environment is small and cost-sensitive."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall features by SKU",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/features-by-sku"
+        },
+        {
+          "text": "Choose the right Azure Firewall SKU",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/choose-firewall-sku"
+        },
+        {
+          "text": "Azure Firewall Manager policy overview",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall-manager/policy-overview"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_azfw_basic": {
+      "type": "result",
+      "title": "Azure Firewall Basic",
+      "summary": "Use Azure Firewall Basic for a small environment that needs application FQDN filtering and basic network rules at low throughput.",
+      "why": [
+        "Lowest-cost Azure Firewall SKU with built-in availability.",
+        "Enough for simple egress allow lists."
+      ],
+      "tradeoffs": [
+        "Throughput up to 250 Mbps.",
+        "Threat intelligence in alert mode only, no DNS proxy, no FQDN filtering in network rules, no web categories."
+      ],
+      "watch": [
+        "Always deployed with the Management NIC.",
+        "Confirm the upgrade path before choosing it for anything that may grow."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall Standard",
+          "when": "Throughput or feature needs exceed Basic."
+        },
+        {
+          "name": "NAT gateway with network security groups",
+          "when": "No filtering is actually required."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall features by SKU",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/features-by-sku"
+        },
+        {
+          "text": "Choose the right Azure Firewall SKU",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/choose-firewall-sku"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_nva_in_hub": {
+      "type": "result",
+      "title": "Integrated NGFW appliance in the Virtual WAN hub",
+      "summary": "Deploy the vendor's firewall as a managed application in the virtual hub and make it the next hop for routing intent.",
+      "why": [
+        "Keeps the existing vendor's policy and tooling with the least routing work.",
+        "No load balancers or user-defined routes to build, and capacity is set in NVA infrastructure units."
+      ],
+      "tradeoffs": [
+        "Listed vendors only, one integrated appliance per hub.",
+        "No access to the appliance operating system: management is through the vendor's tools."
+      ],
+      "watch": [
+        "Bring-your-own license plus a Microsoft infrastructure unit charge.",
+        "Inbound internet destination NAT for hub NGFW appliances is listed as preview.",
+        "Azure Firewall can sit in the same hub as the next hop for the other policy."
+      ],
+      "alternatives": [
+        {
+          "name": "SaaS firewall in the hub",
+          "when": "Your vendor is Palo Alto Networks."
+        },
+        {
+          "name": "Appliance VMs in a spoke",
+          "when": "You need a product or sizing the hub does not offer."
+        }
+      ],
+      "links": [
+        {
+          "text": "About NVAs in a Virtual WAN hub",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-nva-hub"
+        },
+        {
+          "text": "Routing intent and routing policies",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_saas_hub": {
+      "type": "result",
+      "title": "SaaS firewall in the Virtual WAN hub (Palo Alto Networks Cloud NGFW)",
+      "summary": "Attach Cloud NGFW to the virtual hub as a SaaS solution and make it the next hop for routing intent, managed from the Azure portal or Panorama.",
+      "why": [
+        "A vendor-run service: no appliances or infrastructure units to manage.",
+        "Supports routing intent and destination NAT."
+      ],
+      "tradeoffs": [
+        "Feature set is the cloud service's, not identical to the VM-series product.",
+        "One SaaS solution per hub, and public Azure regions only."
+      ],
+      "watch": [
+        "Check regional availability with the vendor.",
+        "Cannot share a hub with an integrated SD-WAN appliance.",
+        "Consumption pricing through Azure Marketplace."
+      ],
+      "alternatives": [
+        {
+          "name": "Appliance VMs in a spoke",
+          "when": "You need VM-series features or the service is not in your region."
+        }
+      ],
+      "links": [
+        {
+          "text": "Configure Palo Alto Networks Cloud NGFW in Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-palo-alto-cloud-ngfw"
+        },
+        {
+          "text": "What is Cloud NGFW by Palo Alto Networks?",
+          "url": "https://learn.microsoft.com/en-us/azure/partner-solutions/palo-alto/overview"
+        },
+        {
+          "text": "Routing intent and routing policies",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_nva_spoke": {
+      "type": "result",
+      "title": "Firewall appliance VMs in a spoke of the Virtual WAN hub",
+      "summary": "Run the vendor's firewall VMs in a security virtual network connected to the hub, with BGP peering to the hub or static routes, and workload networks behind it as indirect spokes. Consider Azure Firewall or a dual-role appliance first if they meet the need.",
+      "why": [
+        "Works for any vendor and leaves the hub's single appliance slot to SD-WAN.",
+        "Full control of sizing, versions and upgrade timing."
+      ],
+      "tradeoffs": [
+        "You build and operate high availability, scaling and failover.",
+        "Not a routing intent next hop, and indirect spokes lose native hub features."
+      ],
+      "watch": [
+        "At most 8 BGP peers per hub, and in a secured hub BGP peering needs routing intent.",
+        "Routes more specific than the virtual network address space are not advertised onwards to on-premises.",
+        "A second hub for the firewall is the other supported way to separate it from an SD-WAN appliance."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall in the hub",
+          "when": "It can coexist with the SD-WAN appliance and meets the inspection requirement."
+        },
+        {
+          "name": "Dual-role SD-WAN and firewall appliance",
+          "when": "Your SD-WAN vendor offers one for the hub."
+        }
+      ],
+      "links": [
+        {
+          "text": "Virtual WAN indirect spoke architecture",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/indirect-spoke-architecture"
+        },
+        {
+          "text": "BGP peering with a virtual hub",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/scenario-bgp-peering-hub"
+        },
+        {
+          "text": "Deploy highly available NVAs",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/network-virtual-appliance-high-availability"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_nva_hub_vnet": {
+      "type": "result",
+      "title": "Firewall appliance VMs in the hub virtual network behind an internal load balancer",
+      "summary": "Deploy the vendor's appliances across availability zones in the hub virtual network, with an internal Standard Load Balancer using HA ports as the next hop for spoke routes.",
+      "why": [
+        "Any vendor and any sizing, with the most common and fastest-converging high availability pattern.",
+        "Fits a customer-managed hub where the team already runs appliances."
+      ],
+      "tradeoffs": [
+        "You own patching, scaling and the route design.",
+        "Internet flows need SNAT at the appliance to stay symmetric."
+      ],
+      "watch": [
+        "Gateway Load Balancer suits transparent inspection of inbound internet traffic only: it cannot be a route next hop and does not handle east-west traffic.",
+        "Azure Route Server removes hand-maintained routes when appliances speak BGP.",
+        "Add a NAT gateway for outbound SNAT scale."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure Firewall Premium",
+          "when": "A managed service meets the requirement."
+        },
+        {
+          "name": "Virtual WAN with an integrated appliance",
+          "when": "You are moving to Virtual WAN and the vendor is listed."
+        }
+      ],
+      "links": [
+        {
+          "text": "Deploy highly available NVAs",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/network-virtual-appliance-high-availability"
+        },
+        {
+          "text": "Gateway Load Balancer",
+          "url": "https://learn.microsoft.com/en-us/azure/load-balancer/gateway-overview"
+        },
+        {
+          "text": "What is Azure Route Server?",
+          "url": "https://learn.microsoft.com/en-us/azure/route-server/overview"
+        }
+      ],
+      "guide": "network-security"
+    }
+  },
+  "sources": [
+    {
+      "text": "Azure Firewall features by SKU",
+      "url": "https://learn.microsoft.com/en-us/azure/firewall/features-by-sku"
+    },
+    {
+      "text": "About NVAs in a Virtual WAN hub",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-nva-hub"
+    },
+    {
+      "text": "Routing intent and routing policies",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies"
+    },
+    {
+      "text": "Deploy highly available NVAs",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/network-virtual-appliance-high-availability"
+    },
+    {
+      "text": "Internet access options and forced tunneling in Virtual WAN",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-internet-routing"
+    }
+  ]
+}

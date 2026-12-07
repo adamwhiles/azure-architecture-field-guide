@@ -1,0 +1,267 @@
+{
+  "id": "security-controls",
+  "title": "Choose a security control baseline tier",
+  "category": "security",
+  "summary": "Map data sensitivity, exposure, regulatory scope and criticality to a baseline, enhanced or high-assurance control tier with concrete expectations.",
+  "intro": "Use this tree to set proportionate security expectations for a workload before reviewing its design. Each result lists network, identity, encryption, monitoring and Defender for Cloud expectations for that tier. The tiers are a starting point for discussion, not a compliance standard: adjust them to your organization's policy and the workload's threat model.",
+  "assumptions": [
+    "The tiers are illustrative. Your organization's security policy and any applicable regulation take precedence.",
+    "Platform controls from the landing zone (Azure Policy, central logging, hub network) already exist.",
+    "Every tier includes the one below it.",
+    "Classify by the most sensitive data the workload touches, including logs, backups and AI grounding data."
+  ],
+  "start": "q_data",
+  "nodes": {
+    "q_data": {
+      "type": "question",
+      "text": "What is the highest classification of data the workload stores or processes?",
+      "help": "Use your organization's classification scheme. Include data in logs, caches, backups and data the workload can reach through its identities.",
+      "options": [
+        { "label": "Public or internal", "next": "q_exposure_low" },
+        { "label": "Confidential (personal or business)", "next": "q_regulated" },
+        { "label": "Highly confidential or regulated", "next": "q_sovereign" }
+      ]
+    },
+    "q_exposure_low": {
+      "type": "question",
+      "text": "Is the workload reachable from the internet?",
+      "help": "Count any public endpoint: web front ends, APIs, storage with public access, management endpoints.",
+      "options": [
+        { "label": "Yes, internet-facing", "next": "q_critical_low" },
+        { "label": "No, internal only", "next": "r_baseline_internal" }
+      ]
+    },
+    "q_critical_low": {
+      "type": "question",
+      "text": "Would defacement or an outage cause significant business or reputational harm?",
+      "help": "A public site with low-sensitivity data can still be critical: a storefront, a status page, a public API that partners depend on.",
+      "options": [
+        { "label": "Yes, business-critical", "next": "r_enhanced_internet" },
+        { "label": "No", "next": "r_baseline_internet" }
+      ]
+    },
+    "q_regulated": {
+      "type": "question",
+      "text": "Is the workload in scope of a regulation or contract that requires audit evidence of controls?",
+      "help": "Examples: financial services rules, health data rules, payment card standards, government security classifications, customer contracts with security schedules.",
+      "options": [
+        { "label": "Yes", "next": "q_critical_regulated" },
+        { "label": "No", "next": "q_exposure_enhanced" }
+      ]
+    },
+    "q_critical_regulated": {
+      "type": "question",
+      "text": "Would a breach or outage have severe impact: large-scale personal data, safety, or critical business operations?",
+      "help": "Use the workload criticality agreed for reliability. Severe impact pushes a regulated confidential workload to the high-assurance tier.",
+      "options": [
+        { "label": "Yes, severe impact", "next": "r_high_assurance" },
+        { "label": "No, contained impact", "next": "q_exposure_enhanced" }
+      ]
+    },
+    "q_exposure_enhanced": {
+      "type": "question",
+      "text": "Is the workload reachable from the internet?",
+      "help": "Count any public endpoint, including APIs for partners and mobile apps.",
+      "options": [
+        { "label": "Yes, internet-facing", "next": "r_enhanced_internet" },
+        { "label": "No, internal only", "next": "r_enhanced_internal" }
+      ]
+    },
+    "q_sovereign": {
+      "type": "question",
+      "text": "Do requirements include customer-held keys in a single-tenant HSM, protection from operator access, or sovereignty clauses?",
+      "help": "Look for wording about key custody, single tenancy, data in use protection, operator access or national sovereignty schemes.",
+      "options": [
+        { "label": "Yes", "next": "r_high_assurance_sovereign" },
+        { "label": "No", "next": "r_high_assurance" }
+      ]
+    },
+    "r_baseline_internal": {
+      "type": "result",
+      "title": "Baseline tier, internal workload",
+      "summary": "Starting point for internal workloads with public or internal data: secure defaults, identity-based access and central logging, without premium isolation everywhere.",
+      "why": [
+        "Low data sensitivity and no internet exposure mean the main risks are misconfiguration and credential misuse.",
+        "Platform defaults and identity controls address those at low cost.",
+        "Heavier controls here would add cost and friction without reducing meaningful risk."
+      ],
+      "tradeoffs": [
+        "Less network isolation than higher tiers. A compromised internal identity has fewer barriers.",
+        "The tier must be raised if the workload later takes on confidential data or an internet endpoint."
+      ],
+      "watch": [
+        "Network: no public inbound endpoints. Network security groups on subnets. Private endpoints preferred for data stores, service firewalls restricted to known networks as a minimum.",
+        "Identity: Microsoft Entra ID sign-in with MFA through Conditional Access. Managed identities for service-to-service calls. No Owner or Contributor for runtime identities.",
+        "Encryption: platform-managed keys at rest. Minimum TLS 1.2 set explicitly. Secrets in Key Vault with Azure RBAC and purge protection.",
+        "Monitoring: activity log and resource logs to a central Log Analytics workspace through policy. Alerts routed to the workload team.",
+        "Defender for Cloud: foundational CSPM, plus Defender for Resource Manager and Defender for Key Vault on the subscription. Defender for Servers Plan 1 if there are virtual machines.",
+        "Operations: automated patching, infrastructure as code, secret scanning in the repository."
+      ],
+      "alternatives": [
+        { "name": "Enhanced tier, internal workload", "when": "The workload's identities can reach confidential data elsewhere, or it is a stepping stone to more sensitive systems." }
+      ],
+      "links": [
+        { "text": "Well-Architected security checklist", "url": "https://learn.microsoft.com/en-us/azure/well-architected/security/checklist" }
+      ],
+      "guide": "security"
+    },
+    "r_baseline_internet": {
+      "type": "result",
+      "title": "Baseline tier, internet-facing workload",
+      "summary": "Starting point for internet-facing workloads with low-sensitivity data that are not business-critical: the internal baseline plus a protected edge.",
+      "why": [
+        "Internet exposure adds automated attacks and denial of service to the threat model, even for low-value data.",
+        "A managed edge with a web application firewall addresses the common attacks without redesigning the back end."
+      ],
+      "tradeoffs": [
+        "Back-end isolation is lighter than in the enhanced tier.",
+        "A web application firewall needs tuning time before it can run in prevention mode."
+      ],
+      "watch": [
+        "Network: one public entry point through Azure Front Door or Application Gateway with Web Application Firewall in prevention mode. Origins locked to accept traffic only from that entry point. No other public endpoints.",
+        "Identity: as the internal baseline. End users sign in through Microsoft Entra ID or External ID, never a custom credential store.",
+        "Encryption: as the internal baseline. TLS on the public endpoint with managed certificates.",
+        "Monitoring: as the internal baseline, plus web application firewall and access logs collected and reviewed.",
+        "Defender for Cloud: as the internal baseline, plus Defender for App Service or Defender for Containers for the hosting platform, and Defender for Storage if users can upload files.",
+        "Operations: dependency and code scanning on pull requests."
+      ],
+      "alternatives": [
+        { "name": "Enhanced tier, internet-facing workload", "when": "The site is business-critical, accepts sign-ins that reach valuable accounts, or handles payments through a third party." }
+      ],
+      "links": [
+        { "text": "What is Azure Web Application Firewall?", "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/overview" }
+      ],
+      "guide": "security"
+    },
+    "r_enhanced_internal": {
+      "type": "result",
+      "title": "Enhanced tier, internal workload",
+      "summary": "Starting point for internal workloads with confidential data: private-only data access, no local authentication, data plane auditing and workload protection plans on every data service.",
+      "why": [
+        "Confidential data makes disclosure the main risk, so the controls focus on who and what can reach the data plane.",
+        "No internet endpoint means edge protection is not the priority. Identity, private access and audit are."
+      ],
+      "tradeoffs": [
+        "Private endpoints, DNS integration and Defender plans add cost and deployment complexity in every environment.",
+        "Disabling key-based access can break older tools and integrations, which then need rework."
+      ],
+      "watch": [
+        "Network: public network access disabled on data stores and Key Vault. Private endpoints for all platform services. Segmented subnets with deny-by-default rules. Outbound traffic through a controlled egress path.",
+        "Identity: local and key-based authentication disabled on storage, databases and messaging. Data plane roles scoped to the resource. Privileged Identity Management for human access to production. Separate deployment and runtime identities.",
+        "Encryption: platform-managed keys unless a requirement names customer-managed keys, then Key Vault Premium with HSM-protected keys. Column-level protection for the most sensitive fields.",
+        "Monitoring: data plane resource logs for storage, databases and Key Vault. Microsoft Entra sign-in and audit logs exported. Logs held outside the workload subscription. Alerts triaged by a security operations function.",
+        "Defender for Cloud: Defender CSPM on the subscription. Defender plans for each data service in use (SQL, open-source databases, Cosmos DB, Storage), Key Vault and Resource Manager. Defender for Servers Plan 2 or Defender for Containers for compute. Defender for AI Services for generative AI components.",
+        "Operations: threat model on file. Tested secret and key rotation. Backups with soft delete and immutability."
+      ],
+      "alternatives": [
+        { "name": "High-assurance tier", "when": "A regulator will audit the workload, or the volume of personal data makes a breach severe." },
+        { "name": "Baseline tier, internal workload", "when": "The confidential data can be moved out of this workload or tokenized so that it only holds references." }
+      ],
+      "links": [
+        { "text": "Cloud security posture management in Defender for Cloud", "url": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/concept-cloud-security-posture-management" }
+      ],
+      "guide": "security"
+    },
+    "r_enhanced_internet": {
+      "type": "result",
+      "title": "Enhanced tier, internet-facing workload",
+      "summary": "Starting point for internet-facing workloads that hold confidential data or are business-critical: the enhanced internal controls plus a hardened edge, API protection and DDoS protection.",
+      "why": [
+        "Confidential data or business criticality combined with internet exposure is the most common breach profile.",
+        "Layered edge controls reduce the chance that one missed vulnerability exposes the data tier.",
+        "Private back ends mean the public entry point is the only path in."
+      ],
+      "tradeoffs": [
+        "Premium edge tiers, DDoS protection and API protection are a visible cost.",
+        "More components on the request path add latency and failure modes that the reliability design must cover."
+      ],
+      "watch": [
+        "Network: everything in the enhanced internal tier. Single public entry through Front Door Premium or Application Gateway with Web Application Firewall managed rules in prevention mode, bot protection and rate limiting. Private connectivity from the edge to origins. Azure DDoS Protection on public IP addresses in your virtual networks.",
+        "Identity: everything in the enhanced internal tier. Customer sign-in through External ID or workforce sign-in with Conditional Access. Phishing-resistant MFA for administrators. APIs validate tokens and scopes on every call.",
+        "Encryption: everything in the enhanced internal tier. TLS end to end with re-encryption to the back end. Mutual TLS for partner integrations where the partner cannot use Entra tokens.",
+        "Monitoring: everything in the enhanced internal tier. Web application firewall, API and sign-in logs to Microsoft Sentinel with analytics rules. Availability and abuse alerts.",
+        "Defender for Cloud: everything in the enhanced internal tier, plus Defender for APIs on published APIs, Defender for App Service or Containers, and Defender for Storage malware scanning on upload paths.",
+        "Operations: penetration test before launch and after major change. Incident response procedure rehearsed with the workload team."
+      ],
+      "alternatives": [
+        { "name": "High-assurance tier", "when": "The workload is in regulatory scope with severe breach impact." },
+        { "name": "Baseline tier, internet-facing workload", "when": "The public part can be split into a static or low-value front end with the sensitive functions moved behind it into a separate workload." }
+      ],
+      "links": [
+        { "text": "Well-Architected security trade-offs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/security/tradeoffs" },
+        { "text": "Azure DDoS Protection tier comparison", "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison" }
+      ],
+      "guide": "security"
+    },
+    "r_high_assurance": {
+      "type": "result",
+      "title": "High-assurance tier",
+      "summary": "Starting point for regulated or highly confidential workloads: private-only architecture, customer-managed keys in an HSM-backed vault, just-in-time privileged access, full audit with long retention and evidence mapped to the regulation.",
+      "why": [
+        "The data classification or regulation requires demonstrable controls, not only effective ones.",
+        "Breach impact is severe enough to justify the cost and operational load of the strongest standard controls.",
+        "Auditors will ask for evidence of key control, access reviews and log retention."
+      ],
+      "tradeoffs": [
+        "Customer-managed keys add an availability dependency and a permanent operational duty.",
+        "Just-in-time access and change control slow emergency work unless break-glass procedures are designed and tested.",
+        "Highest cost tier before sovereign controls: premium tiers, HSM-protected keys, long log retention and security operations time."
+      ],
+      "watch": [
+        "Network: everything in the enhanced tiers. Dedicated subscription for the workload. Inspected egress with an allow list. No shared network segments with lower tiers. Administrative access only through Bastion or Private Access from compliant devices.",
+        "Identity: everything in the enhanced tiers. No standing privileged access: Privileged Identity Management with approval for production roles. Access reviews on a schedule. Separation of duties between key, data and platform administrators. Conditional Access with device compliance and phishing-resistant MFA for all administrative access.",
+        "Encryption: customer-managed keys in Key Vault Premium (HSM-protected keys) with purge protection, in a dedicated vault per region, with a tested revocation and recovery runbook. Always Encrypted or equivalent for the most sensitive columns. Infrastructure double encryption where the regulation asks for it.",
+        "Monitoring: everything in the enhanced tiers. Database auditing and Key Vault logging to an immutable or separately controlled store. Retention set by the regulation. Sentinel analytics for key access, privilege activation and data exfiltration patterns.",
+        "Defender for Cloud: Defender CSPM with regulatory compliance standards assigned and attack paths reviewed. All applicable workload plans. Defender for Servers Plan 2 with file integrity monitoring and just-in-time access where virtual machines exist. Gated deployment for containers.",
+        "Operations: threat model reviewed at each major change. Signed and scanned artifacts only. Immutable backups with multi-user authorization. Incident response exercised at least on the regulator's cadence."
+      ],
+      "alternatives": [
+        { "name": "High-assurance tier with sovereign controls", "when": "Requirements name single-tenant HSMs, data in use protection or operator access controls." },
+        { "name": "Enhanced tier", "when": "The regulated data can be isolated into a small component, leaving the rest of the workload at a lower tier." }
+      ],
+      "links": [
+        { "text": "Microsoft cloud security benchmark overview", "url": "https://learn.microsoft.com/en-us/security/benchmark/azure/overview" },
+        { "text": "How to choose the right key management solution", "url": "https://learn.microsoft.com/en-us/azure/security/fundamentals/key-management-choose" }
+      ],
+      "guide": "security"
+    },
+    "r_high_assurance_sovereign": {
+      "type": "result",
+      "title": "High-assurance tier with sovereign controls",
+      "summary": "Starting point when requirements go beyond standard controls: single-tenant key custody in Managed HSM, confidential computing for data in use, and sovereign cloud controls over residency and operator access.",
+      "why": [
+        "The requirement names key sovereignty, single tenancy or protection from the cloud operator, which standard multitenant services do not satisfy.",
+        "Confidential computing and customer-held HSM roots change who can technically access data, not only who is permitted to.",
+        "Sovereign controls give evidence about operator access that auditors in these regimes expect."
+      ],
+      "tradeoffs": [
+        "Managed HSM custody means you alone can recover the keys. Losing the security domain loses the data.",
+        "Confidential computing limits VM sizes, features and some DR options, and narrows service choice.",
+        "Highest cost and the smallest pool of people who can operate it. Some services and regions will not qualify."
+      ],
+      "watch": [
+        "Network: everything in the high-assurance tier. Confirm every non-regional service in the design against residency requirements. Private-only access for the HSM and all data services.",
+        "Identity: everything in the high-assurance tier. HSM local roles separated from Azure control plane roles. Named custodians for security domain quorum keys, stored offline.",
+        "Encryption: customer-managed keys in Key Vault Managed HSM, with multi-region replication or a rehearsed restore. External key management only if the mandate says keys must stay outside Azure. Confidential VMs or confidential containers for data in use. Always Encrypted with secure enclaves for sensitive columns.",
+        "Monitoring: everything in the high-assurance tier. HSM and key operation logs retained and reviewed. Operator access logs where the sovereign offering provides them.",
+        "Defender for Cloud: everything in the high-assurance tier. Check that each plan and the security operations tooling meet the same residency rules as the workload.",
+        "Operations: evaluate Microsoft Sovereign Cloud options (Sovereign Public Cloud controls, Sovereign Private Cloud on Azure Local, national partner clouds) against the exact wording of the requirement. For AI components choose regional or data zone deployments, not global."
+      ],
+      "alternatives": [
+        { "name": "High-assurance tier", "when": "On close reading, the requirement is satisfied by customer-managed keys in a multitenant HSM service and standard residency." },
+        { "name": "Sovereign Private Cloud", "when": "Data or operations may not leave infrastructure you control, or must run disconnected." }
+      ],
+      "links": [
+        { "text": "Microsoft Sovereign Cloud", "url": "https://learn.microsoft.com/en-us/azure/azure-sovereign-clouds/microsoft-sovereign-cloud" },
+        { "text": "What is Key Vault Managed HSM?", "url": "https://learn.microsoft.com/en-us/azure/key-vault/managed-hsm/overview" },
+        { "text": "Azure confidential computing products", "url": "https://learn.microsoft.com/en-us/azure/confidential-computing/overview-azure-products" }
+      ],
+      "guide": "data-protection"
+    }
+  },
+  "sources": [
+    { "text": "Well-Architected security checklist", "url": "https://learn.microsoft.com/en-us/azure/well-architected/security/checklist" },
+    { "text": "Well-Architected security trade-offs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/security/tradeoffs" },
+    { "text": "What is Microsoft Defender for Cloud?", "url": "https://learn.microsoft.com/en-us/azure/defender-for-cloud/defender-for-cloud-introduction" }
+  ]
+}

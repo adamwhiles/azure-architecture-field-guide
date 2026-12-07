@@ -1,0 +1,440 @@
+{
+  "id": "ai-model-selection",
+  "title": "Choose a model class and source",
+  "category": "ai",
+  "summary": "From task, quality bar, latency, cost and residency to a model class: frontier reasoning, mid-tier, small, SLM, open model on managed compute, or model router.",
+  "intro": "Use this tree to pick a model class and where to source it, not a version number. Versions change monthly, so confirm the current members of each class on the Foundry Models pages. The result is a starting hypothesis: the model that actually ships is the cheapest one that passes your own evaluation set.",
+  "assumptions": [
+    "You run on Microsoft Foundry or can host models on Azure compute.",
+    "You have, or will build, an evaluation set from real examples of the task.",
+    "Model availability by region and deployment type is checked separately. Regional deployment types receive new models last."
+  ],
+  "start": "q_control",
+  "nodes": {
+    "q_control": {
+      "type": "question",
+      "text": "Must the model run on infrastructure you control, or on the user's device?",
+      "help": "Typical drivers: disconnected sites, weights that must stay in your boundary, a specific open model, or data that must not leave the device.",
+      "options": [
+        { "label": "On the device or at a disconnected edge site", "next": "r_slm_local" },
+        { "label": "On dedicated compute in our Azure boundary", "next": "r_open_managed" },
+        { "label": "No, a hosted model API is acceptable", "next": "q_task" }
+      ]
+    },
+    "q_task": {
+      "type": "question",
+      "text": "What is the primary task?",
+      "options": [
+        { "label": "Chat, question answering, reasoning or agents", "next": "q_residency" },
+        { "label": "Code generation or coding agents", "next": "r_code" },
+        { "label": "Extraction or classification at volume", "next": "q_small_passes" },
+        { "label": "Embeddings for search and retrieval", "next": "r_embeddings" },
+        { "label": "Image, speech or realtime voice", "next": "q_modality" }
+      ]
+    },
+    "q_modality": {
+      "type": "question",
+      "text": "Which modality does the workload need?",
+      "options": [
+        { "label": "Image generation or editing", "next": "r_image" },
+        { "label": "Transcription or speech output, not conversational", "next": "r_speech" },
+        { "label": "Realtime voice conversation", "next": "r_realtime" }
+      ]
+    },
+    "q_residency": {
+      "type": "question",
+      "text": "Where may prompts and responses be processed?",
+      "help": "This limits which models you can use. Newest models launch on Global Standard first and reach regional deployment types last or not at all.",
+      "options": [
+        { "label": "Anywhere, or within a US or EU data zone", "next": "q_difficulty" },
+        { "label": "Only within one country or Azure geography", "next": "r_regional_constrained" }
+      ]
+    },
+    "q_difficulty": {
+      "type": "question",
+      "text": "How hard are the requests?",
+      "options": [
+        { "label": "Multi-step reasoning, planning, long agent runs", "next": "q_latency_cost" },
+        { "label": "Grounded Q&A, summarizing, drafting", "next": "q_priority" },
+        { "label": "A wide, unpredictable mix of easy and hard", "next": "r_model_router" }
+      ]
+    },
+    "q_latency_cost": {
+      "type": "question",
+      "text": "Is interactive latency or cost per request a hard limit for the hard requests?",
+      "options": [
+        { "label": "No, answer quality comes first", "next": "r_frontier" },
+        { "label": "Yes, users are waiting or volume is high", "next": "r_midtier" }
+      ]
+    },
+    "q_priority": {
+      "type": "question",
+      "text": "For typical requests, what matters most?",
+      "options": [
+        { "label": "Lowest cost and fastest response", "next": "r_small" },
+        { "label": "A quality margin on nuanced answers", "next": "r_midtier" }
+      ]
+    },
+    "q_small_passes": {
+      "type": "question",
+      "text": "Does a small model pass your evaluation set with good instructions, examples and structured outputs?",
+      "help": "Test before answering. This is the single biggest cost decision for high-volume tasks.",
+      "options": [
+        { "label": "Yes", "next": "r_small" },
+        { "label": "No, but the task is narrow and we have labeled data", "next": "r_finetuned_small" },
+        { "label": "No, inputs vary too much", "next": "r_midtier" }
+      ]
+    },
+    "r_slm_local": {
+      "type": "result",
+      "title": "Small language model on device with Foundry Local",
+      "summary": "Use a small language model such as the Phi family or a small open-weight model, run through Foundry Local on the device, or Foundry Local on Azure Local for a disconnected site.",
+      "why": [
+        "Inference stays on the device or site, works offline and has no per-token cost.",
+        "Foundry Local exposes an OpenAI-compatible API and picks CPU, GPU or NPU execution automatically."
+      ],
+      "tradeoffs": [
+        "Well below frontier quality, with small context windows and weaker tool calling.",
+        "No central guardrails or monitoring unless you build them. Hardware varies across the device fleet."
+      ],
+      "watch": [
+        "Foundry Local is single-user by design and is not a server inference stack.",
+        "Windows AI APIs mostly need Copilot+ PCs, and the built-in Windows model is changing in early 2027.",
+        "Plan a cloud fallback for requests the local model cannot handle."
+      ],
+      "alternatives": [
+        { "name": "Small hosted model on Global or Data Zone Standard", "when": "Connectivity is reliable and the constraint is cost, not data location." },
+        { "name": "Open model on AKS or Container Apps GPUs", "when": "Many users share one endpoint inside your network." }
+      ],
+      "links": [
+        { "text": "What is Foundry Local?", "url": "https://learn.microsoft.com/en-us/azure/foundry-local/what-is-foundry-local" },
+        { "text": "AI on Windows overview", "url": "https://learn.microsoft.com/en-us/windows/ai/overview" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_open_managed": {
+      "type": "result",
+      "title": "Open model on Foundry managed compute or your own GPUs",
+      "summary": "Deploy an open-weight model from the Foundry catalog to managed compute, or serve it yourself on AKS, Container Apps or GPU VMs when you need a custom runtime.",
+      "why": [
+        "Weights run on dedicated compute inside your boundary, and you choose the exact model.",
+        "Managed compute gives a managed endpoint without running the serving stack yourself."
+      ],
+      "tradeoffs": [
+        "Billed per GPU hour whether busy or idle, so low utilization is expensive.",
+        "No built-in content filtering, and you own capacity, scaling and model updates."
+      ],
+      "watch": [
+        "GPU quota and regional capacity are the usual blockers. Request early.",
+        "Managed compute exists in an older hub-based form and a newer Foundry project form. Verify the status of the one you plan to use.",
+        "Check the model license and whether the catalog entry has been security scanned."
+      ],
+      "alternatives": [
+        { "name": "Serverless open-weight model sold by Azure", "when": "The model is offered as a serverless API and dedicated compute is not a requirement." },
+        { "name": "Hosted mid-tier model", "when": "The control requirement can be met with a Data Zone or regional deployment type instead." }
+      ],
+      "links": [
+        { "text": "Managed compute overview", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/managed-compute-overview" },
+        { "text": "Deployment overview for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/deployments-overview" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_code": {
+      "type": "result",
+      "title": "Code-specialized variant of a current model family",
+      "summary": "Use a code-tuned variant (for example the codex variants of the current GPT series, or a code model from another provider) for coding agents, and a small fast model for inline completion.",
+      "why": [
+        "Code variants are tuned for long tool-using sessions, repository context and diff-style output.",
+        "Tool calling accuracy matters more than prose quality for coding agents."
+      ],
+      "tradeoffs": [
+        "Several code variants work only through the Responses API, which constrains the framework and gateway.",
+        "Long agentic sessions consume many tokens. Cost per task can be high."
+      ],
+      "watch": [
+        "If the goal is developer productivity, buy GitHub Copilot before building anything.",
+        "Sandbox any code execution and treat repository content as untrusted input.",
+        "Evaluate on your own repositories and languages."
+      ],
+      "alternatives": [
+        { "name": "Frontier reasoning model", "when": "Tasks need architecture-level reasoning across a large codebase." },
+        { "name": "GitHub Copilot", "when": "The users are your own developers working in an IDE." }
+      ],
+      "links": [
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_embeddings": {
+      "type": "result",
+      "title": "Embedding model matched to your index",
+      "summary": "Use a current text embedding model sold by Azure for text corpora, or a multimodal embedding model when images must be searchable, and fix the choice before indexing at scale.",
+      "why": [
+        "Embedding quality sets the ceiling for vector retrieval.",
+        "Models sold by Azure keep embeddings under the same terms, quota model and network path as the rest of the workload."
+      ],
+      "tradeoffs": [
+        "Changing embedding model later means re-embedding and re-indexing the whole corpus.",
+        "Higher dimensions improve recall at higher storage and query cost."
+      ],
+      "watch": [
+        "Use the same model and dimensions for indexing and for queries.",
+        "Embedding models follow their own retirement timelines. Plan re-indexing as part of model lifecycle.",
+        "Bulk indexing needs its own quota plan, separate from online traffic."
+      ],
+      "alternatives": [
+        { "name": "Integrated vectorization in Foundry IQ (Azure AI Search)", "when": "You want the search service to call the embedding model during indexing and query." },
+        { "name": "Hybrid search with a reranker", "when": "Recall problems come from ranking, not from the embedding model." }
+      ],
+      "links": [
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" },
+        { "text": "RAG generate embeddings phase", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-generate-embeddings" }
+      ],
+      "guide": "ai-rag"
+    },
+    "r_image": {
+      "type": "result",
+      "title": "Image generation model",
+      "summary": "Use an image generation family from Foundry Models, such as the OpenAI image series or FLUX models, behind an application layer that handles prompts, review and storage.",
+      "why": [
+        "Purpose-built image models are the only class that meets the task.",
+        "Several families are sold by Azure, so terms and billing stay with Microsoft."
+      ],
+      "tradeoffs": [
+        "Usually offered only as Global or Data Zone deployments, with lower rate limits than text models.",
+        "Output review, provenance and brand safety are your responsibility."
+      ],
+      "watch": [
+        "Some image models are in preview. Check lifecycle status.",
+        "Content filtering and watermarking behavior differs by model.",
+        "Check the processing location against any residency requirement before choosing."
+      ],
+      "alternatives": [
+        { "name": "A multimodal chat model with image input", "when": "The need is understanding images, not generating them." }
+      ],
+      "links": [
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_speech": {
+      "type": "result",
+      "title": "Azure Speech or an audio model for transcription and speech output",
+      "summary": "Use Azure Speech in Foundry Tools for transcription, batch transcription and text to speech, or an audio model in Foundry Models where its accuracy or voice control tests better.",
+      "why": [
+        "Dedicated speech services offer batch and realtime modes, language coverage, custom models and containers.",
+        "Non-conversational audio does not need a speech-to-speech model."
+      ],
+      "tradeoffs": [
+        "Two families with different APIs, billing units and limits. Pick by testing on your audio.",
+        "Several audio models in Foundry Models are in preview."
+      ],
+      "watch": [
+        "Audio file size limits and duration-based billing on some models.",
+        "Diarization, domain vocabulary and noisy audio need testing with real recordings.",
+        "Check where audio is processed and whether it is stored."
+      ],
+      "alternatives": [
+        { "name": "Realtime voice model", "when": "The user holds a live spoken conversation with the system." }
+      ],
+      "links": [
+        { "text": "What are Foundry Tools?", "url": "https://learn.microsoft.com/en-us/azure/ai-services/what-are-ai-services" },
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_realtime": {
+      "type": "result",
+      "title": "Realtime speech-to-speech model or Voice Live",
+      "summary": "Use a realtime audio model through the realtime API, or the Voice Live API in Azure Speech when you want managed turn detection, noise handling and voice options around the model.",
+      "why": [
+        "Speech-in, speech-out models avoid the latency of chaining transcription, a text model and speech synthesis.",
+        "Voice Live is designed to be compatible with the realtime API and adds audio handling as a managed layer."
+      ],
+      "tradeoffs": [
+        "Small context windows and higher cost per minute than text.",
+        "Long-lived connections need different gateway, scaling and monitoring design from request-response APIs."
+      ],
+      "watch": [
+        "Usually Global or Data Zone deployment only. Check processing location.",
+        "Latency variance on standard deployments is audible. Consider provisioned capacity for production voice.",
+        "Test interruption handling, tool calls during speech and failover behavior."
+      ],
+      "alternatives": [
+        { "name": "Chained speech to text, text model and text to speech", "when": "You need a specific text model, strict guardrails on text, or regional processing." }
+      ],
+      "links": [
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" },
+        { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_regional_constrained": {
+      "type": "result",
+      "title": "Best available model on regional Standard or Regional Provisioned",
+      "summary": "Shortlist only models offered on Standard or Regional Provisioned in your geography, usually one generation behind the newest, and evaluate the best mid-tier and small options from that list.",
+      "why": [
+        "Geography-bound processing restricts you to regional deployment types.",
+        "Regional types receive new models last, with no guaranteed date, so the newest families may not be available."
+      ],
+      "tradeoffs": [
+        "Older or fewer models, lower default quota and scarcer capacity than Global or Data Zone.",
+        "Models retire on the same schedule, and regional offers sometimes retire earlier, so migration pressure is higher."
+      ],
+      "watch": [
+        "Confirm the requirement really covers processing, not only storage at rest. Data at rest stays in the resource geography for every deployment type.",
+        "Check whether a Data Zone deployment satisfies the compliance owner. It widens model choice considerably.",
+        "Partner models and most image, audio and video models are rarely offered regionally."
+      ],
+      "alternatives": [
+        { "name": "Data Zone Standard or Data Zone Provisioned", "when": "The requirement is EU or US processing, not a single country." },
+        { "name": "Open model on managed compute or your own GPUs", "when": "No hosted model in the geography meets the quality bar." }
+      ],
+      "links": [
+        { "text": "Region availability for Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability" },
+        { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_model_router": {
+      "type": "result",
+      "title": "Model router over a restricted pool",
+      "summary": "Deploy model router in Balanced or Cost mode with a model subset you have evaluated, and log which model answered each request.",
+      "why": [
+        "Request difficulty varies, so a fixed large model overpays and a fixed small model underperforms.",
+        "The router is a managed, generally available deployment, so you avoid building and maintaining your own classifier."
+      ],
+      "tradeoffs": [
+        "The answering model varies per request and the pool changes over time, which complicates evaluation and audit.",
+        "The effective context window is the smallest in the pool, and a routing fee is added to model charges."
+      ],
+      "watch": [
+        "Restrict the pool to models you have evaluated and that meet your data-processing rules. A Data Zone router does not route to Claude models.",
+        "Several router features are in preview, including automatic selection and use of your own provisioned deployments.",
+        "Routing looks at text only. Unsupported request parameters are dropped."
+      ],
+      "alternatives": [
+        { "name": "Your own two-tier routing", "when": "You need deterministic, auditable rules: a small model first, escalate on low confidence." },
+        { "name": "General-purpose mid-tier model", "when": "Traffic is too low for routing savings to matter." }
+      ],
+      "links": [
+        { "text": "Model router", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-router" },
+        { "text": "Choose the right AI model for your workload", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/choose-ai-model" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_frontier": {
+      "type": "result",
+      "title": "Frontier reasoning model",
+      "summary": "Use the current top reasoning tier (for example the newest GPT series or an equivalent partner model) with reasoning effort tuned per step, and reserve it for the steps that need it.",
+      "why": [
+        "Multi-step planning, long agent runs and hard analysis are where frontier models clearly outperform cheaper tiers.",
+        "Quality is the stated priority and latency or cost is not a hard limit."
+      ],
+      "tradeoffs": [
+        "Highest cost per token and slowest responses, especially at high reasoning effort.",
+        "Newest models have the tightest quota and may need a quota request before launch."
+      ],
+      "watch": [
+        "Use it for planning and hard steps, and hand routine steps to a smaller model.",
+        "If you choose a partner model, read its data-handling page: terms, processing location and filtering differ from models sold by Azure.",
+        "Set output limits and reasoning effort explicitly, and measure cost per completed task."
+      ],
+      "alternatives": [
+        { "name": "General-purpose mid-tier model", "when": "Evaluation shows little quality gain for your task." },
+        { "name": "Model router", "when": "Only some requests are hard." }
+      ],
+      "links": [
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" },
+        { "text": "Foundry Models from partners and community", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-from-partners" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_midtier": {
+      "type": "result",
+      "title": "General-purpose mid-tier model",
+      "summary": "Use the standard model of a current family, with low or medium reasoning effort where offered, as the default for grounded chat, drafting and moderately complex tasks.",
+      "why": [
+        "Best balance of quality, latency and cost for the majority of enterprise workloads.",
+        "Broad availability across deployment types, including provisioned throughput for consistent latency."
+      ],
+      "tradeoffs": [
+        "Costs more than a small model for simple steps and may fall short on the hardest reasoning.",
+        "Still subject to version retirement, so the upgrade process is not optional."
+      ],
+      "watch": [
+        "Test a small model on the same evaluation set before settling here.",
+        "Check tool calling and structured output support on the API surface your framework uses.",
+        "Pin the version and decide the upgrade policy at deployment time."
+      ],
+      "alternatives": [
+        { "name": "Small or mini model", "when": "It passes the evaluation set. The cost and latency gain is large." },
+        { "name": "Frontier reasoning model", "when": "Evaluation shows failures on multi-step reasoning." }
+      ],
+      "links": [
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" },
+        { "text": "Choose the right AI model for your workload", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/choose-ai-model" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_small": {
+      "type": "result",
+      "title": "Small or mini model",
+      "summary": "Use the mini or nano variant of a current family for routing, classification, extraction and simple grounded answers, with structured outputs and batch for offline volume.",
+      "why": [
+        "It passes the quality bar at a fraction of the cost and latency of larger models.",
+        "Small models usually have higher default quotas, which makes high-volume workloads easier to run on standard deployments."
+      ],
+      "tradeoffs": [
+        "Less robust to ambiguous instructions, long context and unusual inputs.",
+        "More prompt and example engineering is needed to hold quality."
+      ],
+      "watch": [
+        "Add an escalation path to a larger model for low-confidence cases.",
+        "Use batch deployments for offline volume and prompt caching for repeated prefixes.",
+        "Re-run the evaluation set on every version change."
+      ],
+      "alternatives": [
+        { "name": "Fine-tuned small model", "when": "Quality is close but not sufficient and the task is narrow and stable." },
+        { "name": "A prebuilt Foundry Tool", "when": "The task is standard extraction, translation or entity recognition." }
+      ],
+      "links": [
+        { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" },
+        { "text": "Batch processing", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/batch" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_finetuned_small": {
+      "type": "result",
+      "title": "Fine-tuned small model",
+      "summary": "Fine-tune a small model that supports it on labeled examples, or distil from a larger model, and deploy it for the narrow high-volume task.",
+      "why": [
+        "The task is narrow and stable, labeled data exists, and prompting alone does not reach the quality bar.",
+        "A tuned small model can match a larger one on that task at lower cost per call and lower latency."
+      ],
+      "tradeoffs": [
+        "Training cost plus an hourly hosting fee for the deployed model, whether or not it is used.",
+        "You must re-train and re-evaluate when the base model retires. Fine-tuned models have their own retirement dates."
+      ],
+      "watch": [
+        "Only some model families can be fine-tuned, and deployment type options are narrower.",
+        "Global and Developer training modes do not keep data and weights in region. Use Standard training where residency matters.",
+        "The hosting fee makes low-volume use uneconomic. Compare against a mid-tier base model at your real volume."
+      ],
+      "alternatives": [
+        { "name": "General-purpose mid-tier model", "when": "Volume is too low to justify training and hosting." },
+        { "name": "Small base model with more examples in the prompt", "when": "A few more examples close the gap." }
+      ],
+      "links": [
+        { "text": "Training and fine-tuning in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/fine-tuning/overview" }
+      ],
+      "guide": "ai-models"
+    }
+  },
+  "sources": [
+    { "text": "Choose the right AI model for your workload", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/choose-ai-model" },
+    { "text": "Microsoft Foundry Models overview", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/foundry-models-overview" },
+    { "text": "Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure" },
+    { "text": "Model router", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-router" }
+  ]
+}

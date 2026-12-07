@@ -1,0 +1,638 @@
+{
+  "id": "dr-strategy",
+  "title": "Choose a disaster recovery strategy",
+  "category": "reliability",
+  "summary": "Pick a rung on the DR ladder from RTO, RPO, statefulness, budget and team capability, with what to pre-provision and what to test.",
+  "intro": "Use this for the loss of a whole region. You need the RTO and RPO the business agreed for the workload's critical flow. The tree assumes the primary region is already zone-redundant, and that backups exist under every strategy, because no failover design protects against corruption or ransomware.",
+  "assumptions": [
+    "RTO and RPO bands are qualitative. Check the service resiliency matrix for figures Microsoft publishes for each service.",
+    "Failover of most stateful services is started by the customer, not by Microsoft.",
+    "On-demand capacity in the recovery region is not guaranteed during a regional outage."
+  ],
+  "start": "q_scope",
+  "nodes": {
+    "q_scope": {
+      "type": "question",
+      "text": "Do data residency or sovereignty rules allow this workload to run in a second region?",
+      "help": "The second region does not have to be the Azure paired region. Most replication features work between any regions.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_rto"
+        },
+        {
+          "label": "No, one region only",
+          "next": "r_in_region"
+        }
+      ]
+    },
+    "q_rto": {
+      "type": "question",
+      "text": "What RTO has the business agreed for the loss of the primary region?",
+      "help": "Count the whole time: detection, the decision to fail over, failover, scale-out, DNS and validation.",
+      "options": [
+        {
+          "label": "A day or more",
+          "next": "r_backup_restore"
+        },
+        {
+          "label": "Hours",
+          "next": "q_vm"
+        },
+        {
+          "label": "Tens of minutes",
+          "next": "q_scale"
+        },
+        {
+          "label": "Minutes",
+          "next": "q_two_regions"
+        },
+        {
+          "label": "Seconds, near zero",
+          "next": "q_writes"
+        }
+      ]
+    },
+    "q_vm": {
+      "type": "question",
+      "text": "Is the workload mainly virtual machines that cannot be rebuilt from code, such as a lift-and-shift estate?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_asr"
+        },
+        {
+          "label": "No",
+          "next": "q_iac"
+        }
+      ]
+    },
+    "q_iac": {
+      "type": "question",
+      "text": "Can a pipeline deploy the whole environment from infrastructure as code, and has that been proven in an empty region?",
+      "help": "If the answer is not proven, a redeploy strategy is a hope. Keeping the core deployed is safer.",
+      "options": [
+        {
+          "label": "Yes, proven",
+          "next": "q_rpo_hours"
+        },
+        {
+          "label": "No, or never tested",
+          "next": "r_pilot_light"
+        }
+      ]
+    },
+    "q_rpo_hours": {
+      "type": "question",
+      "text": "How much recent data can the business afford to lose in a regional disaster?",
+      "options": [
+        {
+          "label": "Hours",
+          "next": "r_cold_redeploy"
+        },
+        {
+          "label": "Minutes or less",
+          "next": "r_pilot_light"
+        }
+      ]
+    },
+    "q_scale": {
+      "type": "question",
+      "text": "Can compute start and scale to production load inside the RTO, with capacity you are sure of?",
+      "help": "Platform services have no capacity reservation. The only guarantee is a resource that is already running.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_pilot_light"
+        },
+        {
+          "label": "No, or not sure",
+          "next": "r_warm_standby"
+        }
+      ]
+    },
+    "q_two_regions": {
+      "type": "question",
+      "text": "Can the application serve traffic from two regions at once (stateless tiers, reads from replicas, no single-region assumptions)?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_active_active_single_write"
+        },
+        {
+          "label": "No",
+          "next": "q_budget"
+        }
+      ]
+    },
+    "q_budget": {
+      "type": "question",
+      "text": "Is there budget for a full-scale copy that sits idle?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_hot_standby"
+        },
+        {
+          "label": "No",
+          "next": "r_warm_standby"
+        }
+      ]
+    },
+    "q_writes": {
+      "type": "question",
+      "text": "Can the data model accept writes in more than one region, with conflicts resolved by policy or avoided by partitioning?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_team"
+        },
+        {
+          "label": "No",
+          "next": "q_zero_rpo"
+        }
+      ]
+    },
+    "q_zero_rpo": {
+      "type": "question",
+      "text": "Is zero data loss across regions a hard requirement?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_sync_replication"
+        },
+        {
+          "label": "No, seconds are acceptable",
+          "next": "r_active_active_single_write"
+        }
+      ]
+    },
+    "q_team": {
+      "type": "question",
+      "text": "Does the team run fully automated deployments and failover, with a health model and round-the-clock on-call?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_multi_write"
+        },
+        {
+          "label": "Not yet",
+          "next": "r_active_active_single_write"
+        }
+      ]
+    },
+    "r_in_region": {
+      "type": "result",
+      "title": "In-region recovery: zones, backup and restore after the region returns",
+      "summary": "Rely on zone redundancy for availability, keep backups inside the allowed boundary, and plan to restore or resume when the region recovers. For virtual machines, consider Site Recovery zone-to-zone. Record the regional risk for the business to accept.",
+      "why": [
+        "No second region is permitted, so cross-region failover is not an option.",
+        "Microsoft documents in-region-only resilience with restore after regional recovery as a pattern for residency-bound workloads."
+      ],
+      "tradeoffs": [
+        "A region-wide outage means downtime for its duration.",
+        "Zones may be too close together to protect against a region-wide natural disaster."
+      ],
+      "watch": [
+        "Pre-provision: zone-redundant tiers, zone-redundant backup vaults and storage, and a tested restore procedure.",
+        "Test: zone-down fault injection, restore from backup, and Site Recovery zone-to-zone test failover where used.",
+        "Geo-redundant options send data to the paired region. Check that the pair is inside the boundary before enabling them."
+      ],
+      "alternatives": [
+        {
+          "name": "Any cross-region strategy",
+          "when": "A compliant second region exists, including restricted regions intended for in-country DR."
+        }
+      ],
+      "links": [
+        {
+          "text": "Business continuity, high availability, and disaster recovery",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-business-continuity-high-availability-disaster-recovery"
+        },
+        {
+          "text": "Zone-to-zone disaster recovery",
+          "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-how-to-enable-zone-to-zone-disaster-recovery"
+        },
+        {
+          "text": "What are availability zones?",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_backup_restore": {
+      "type": "result",
+      "title": "Backup and restore",
+      "summary": "Keep geo-redundant or off-region backups and rebuild the environment when needed. RTO is many hours to days and RPO is the backup interval plus replication lag. Lowest cost, close to single-region run cost.",
+      "why": [
+        "An RTO of a day or more does not justify standing infrastructure in a second region.",
+        "Microsoft treats backup and restore as part of every recovery strategy and as the typical approach for Tier 3 workloads."
+      ],
+      "tradeoffs": [
+        "Recovery time is long and grows with data size.",
+        "Everything else, from network to compute, must be rebuilt under pressure."
+      ],
+      "watch": [
+        "Pre-provision: backups in or replicated to another region, with redundancy settings that were chosen at creation where they cannot be changed. Keep infrastructure code and secrets recoverable without the primary region.",
+        "Test: a full restore into another region at least yearly, timed.",
+        "Azure Backup cross-region restore works only with the paired region, and Microsoft states a worst-case secondary RPO of up to 36 hours for virtual machine backups.",
+        "Without cross-region restore, the secondary copy is usable only after Microsoft declares a disaster."
+      ],
+      "alternatives": [
+        {
+          "name": "Cold standby and redeploy",
+          "when": "The RTO is hours, and the environment is fully defined in code."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Azure Backup overview",
+          "url": "https://learn.microsoft.com/en-us/azure/backup/backup-overview"
+        },
+        {
+          "text": "Reliability in Azure Backup",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-backup"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_asr": {
+      "type": "result",
+      "title": "Azure Site Recovery for virtual machines",
+      "summary": "Replicate virtual machines continuously to a second region with Azure Site Recovery and fail over with a recovery plan. Failover normally completes within minutes of being triggered and RPO is typically minutes. Target virtual machines exist only after failover.",
+      "why": [
+        "The estate cannot be rebuilt from code, so replicating the machines is the practical route.",
+        "Microsoft states an RTO SLA of one hour from triggering failover, and crash-consistent recovery points every five minutes.",
+        "Recovery plans order the failover and run automation."
+      ],
+      "tradeoffs": [
+        "Per-instance charge plus replica storage, and compute cost when failed over.",
+        "Covers virtual machines only. Platform services in the workload need their own DR.",
+        "Failover is never automatic, and failback needs reprotection first."
+      ],
+      "watch": [
+        "Pre-provision: the vault in the target region, the target network with non-overlapping addresses, a recovery plan, and capacity reservations if capacity must be guaranteed.",
+        "Test: a test failover for each application every quarter, as Microsoft recommends, in an isolated network.",
+        "Check churn limits, and unsupported items such as ephemeral operating system disks and confidential virtual machines.",
+        "There is no RPO SLA. Monitor replication health."
+      ],
+      "alternatives": [
+        {
+          "name": "Cold standby and redeploy",
+          "when": "The workload can be rebuilt from code and images."
+        },
+        {
+          "name": "Warm standby",
+          "when": "The application supports running a scaled-down copy in the second region."
+        }
+      ],
+      "links": [
+        {
+          "text": "About Site Recovery",
+          "url": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-overview"
+        },
+        {
+          "text": "Azure-to-Azure support matrix",
+          "url": "https://learn.microsoft.com/en-us/azure/site-recovery/azure-to-azure-support-matrix"
+        },
+        {
+          "text": "On-demand capacity reservation",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/capacity-reservation-overview"
+        }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_cold_redeploy": {
+      "type": "result",
+      "title": "Cold standby: redeploy from infrastructure as code",
+      "summary": "Deploy the environment in the second region from code at failover and restore data from geo-redundant backups or low-cost replicas. RTO in hours, RPO in hours. Cost is slightly above single-region.",
+      "why": [
+        "The environment is proven to deploy from a pipeline, and hours of downtime and data loss are acceptable.",
+        "Microsoft describes cold standby as suited to Tier 2 and Tier 3 workloads, with manual activation."
+      ],
+      "tradeoffs": [
+        "Capacity for the redeploy is not guaranteed during a regional outage.",
+        "Manual activation and a long tail of steps make the RTO uncertain."
+      ],
+      "watch": [
+        "Pre-provision: quota in the second region, the network landing zone, key vaults with secrets and certificates, a registry and artifacts reachable from there, DNS with short time-to-live values, and pipelines that run without the primary region.",
+        "Test: a full deployment and data restore into the second region at least yearly, timed against the RTO.",
+        "Watch for template drift and for manual changes made in the portal."
+      ],
+      "alternatives": [
+        {
+          "name": "Pilot light",
+          "when": "Hours of data loss is not acceptable, or the redeploy is too slow."
+        },
+        {
+          "name": "Backup and restore",
+          "when": "The RTO can stretch to a day or more."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Designing a disaster recovery strategy",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/disaster-recovery"
+        },
+        {
+          "text": "Landing zone regions",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/considerations/regions"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_pilot_light": {
+      "type": "result",
+      "title": "Pilot light",
+      "summary": "Keep the data tier replicating to the second region and the core platform deployed, with compute off or minimal. At failover promote the data, start and scale compute, and switch routing. RTO in tens of minutes to a few hours, RPO in seconds to minutes.",
+      "why": [
+        "Continuous replication protects data without paying for a second compute tier.",
+        "Having the core already deployed removes the riskiest part of a redeploy."
+      ],
+      "tradeoffs": [
+        "Standing cost for the secondary data tier.",
+        "Compute still has to scale during the outage, when capacity is least certain."
+      ],
+      "watch": [
+        "Pre-provision: data replicas sized for production, network and private endpoints, identity, key vault, registry, compute definitions and quota.",
+        "Test: data failover twice a year and a full drill yearly, including scale-out to production load.",
+        "Azure does not promote PostgreSQL or MySQL read replicas for you. Storage failover is customer-managed.",
+        "Deploy to the dormant tier on every release, or it will drift."
+      ],
+      "alternatives": [
+        {
+          "name": "Warm standby",
+          "when": "Scale-out from zero cannot meet the RTO."
+        },
+        {
+          "name": "Cold standby and redeploy",
+          "when": "Hours of data loss is acceptable and the redeploy is proven."
+        }
+      ],
+      "links": [
+        {
+          "text": "Failover and failback",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-failover-failback"
+        },
+        {
+          "text": "Azure services that support multiple regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-multiregion-support"
+        },
+        {
+          "text": "Disaster recovery design guide",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_warm_standby": {
+      "type": "result",
+      "title": "Warm standby",
+      "summary": "Run a complete, scaled-down copy in the second region behind a global router, with asynchronous data replication. At failover promote data, scale out and switch traffic. RTO in minutes to tens of minutes, RPO in seconds to minutes.",
+      "why": [
+        "Resources that are already running do not depend on capacity being available during the outage.",
+        "It costs less than a full-scale idle copy.",
+        "Microsoft describes it as a minimally provisioned secondary environment that can scale quickly, common for Tier 1 and Tier 2."
+      ],
+      "tradeoffs": [
+        "Roughly one and a half to two times the single-region cost.",
+        "Scale-out lag after failover, and the standby is only proven by drills."
+      ],
+      "watch": [
+        "Pre-provision: everything, at reduced scale, with minimum instances that can survive the first minutes of full load.",
+        "Test: quarterly component failovers and a full failover and failback drill twice a year, with real load.",
+        "Raise autoscale limits, quotas and downstream throttles in the second region to production values.",
+        "Automate the failover steps. Keep the decision with a named owner and a deadline."
+      ],
+      "alternatives": [
+        {
+          "name": "Hot standby",
+          "when": "Scale-out cannot finish inside the RTO."
+        },
+        {
+          "name": "Active-active with a single write region",
+          "when": "The application can serve from both regions."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Failover and failback",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-failover-failback"
+        },
+        {
+          "text": "Multi-region App Service approaches",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/web-apps/guides/multi-region-app-service/multi-region-app-service"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_hot_standby": {
+      "type": "result",
+      "title": "Hot standby: active-passive at full scale",
+      "summary": "Run a full-scale copy in the second region that takes no production traffic. At failover promote data and switch routing. RTO in minutes, RPO in seconds to minutes.",
+      "why": [
+        "The application cannot run in two regions at once, but the RTO does not allow time to scale.",
+        "No dependency on scaling or capacity at failover."
+      ],
+      "tradeoffs": [
+        "About double the cost, for capacity that serves nobody until a disaster.",
+        "An idle environment drifts and is unproven unless drilled often."
+      ],
+      "watch": [
+        "Pre-provision: everything at full scale, including the data tier at the same size as the primary.",
+        "Test: scheduled failovers that run production from the second region for a period, at least twice a year.",
+        "Consider alternating the active region, which keeps both proven.",
+        "Check licensing terms for passive replicas, for example the license-free standby replica options in Azure SQL."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-active with a single write region",
+          "when": "The single-region assumptions in the application can be removed. Same cost, better assurance."
+        },
+        {
+          "name": "Warm standby",
+          "when": "Budget does not stretch to full scale and the RTO can absorb scale-out."
+        }
+      ],
+      "links": [
+        {
+          "text": "Failover and failback",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-failover-failback"
+        },
+        {
+          "text": "Disaster recovery design guide",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Azure SQL Database failover groups",
+          "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/failover-group-sql-db"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_active_active_single_write": {
+      "type": "result",
+      "title": "Active-active with a single write region",
+      "summary": "Serve traffic from two or more regions behind a global router. Reads are local. Writes go to one region, with an automated promotion of the write role on failure. RTO in seconds for reads and stateless paths and minutes for writes.",
+      "why": [
+        "Real traffic proves every region every day.",
+        "A single writer keeps transactions simple and avoids conflict resolution."
+      ],
+      "tradeoffs": [
+        "Double the cost or more, with headroom in each region.",
+        "The write path still fails over, with possible loss of the unreplicated tail.",
+        "Reads from replicas can be stale."
+      ],
+      "watch": [
+        "Pre-provision: everything in every region. Microsoft's sizing formula for N locations is peak instances times N divided by N minus 1.",
+        "Test: regional failover in production at least twice a year, and write-role promotion separately.",
+        "Use stable endpoints such as SQL failover group listeners or PostgreSQL virtual endpoints so clients follow the primary.",
+        "Session state, caches and scheduled jobs must not assume one region."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-active with multi-region write",
+          "when": "The data model tolerates conflicts and writes must also survive with near-zero interruption."
+        },
+        {
+          "name": "Warm standby",
+          "when": "The team is not ready to operate two live regions."
+        }
+      ],
+      "links": [
+        {
+          "text": "Disaster recovery design guide",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+        },
+        {
+          "text": "Azure services that support multiple regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-multiregion-support"
+        },
+        {
+          "text": "Azure SQL Database failover groups",
+          "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/failover-group-sql-db"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_sync_replication": {
+      "type": "result",
+      "title": "Active-active with synchronous or strongly consistent data",
+      "summary": "Use a data tier that confirms each write in a second region before acknowledging it, such as Azure Cosmos DB with strong consistency or synchronous mode in Service Bus and Event Hubs geo-replication. Accept the write latency. RPO zero, RTO in seconds to minutes.",
+      "why": [
+        "Zero data loss across regions cannot be met with asynchronous replication.",
+        "Microsoft notes synchronous replication can support an RPO of zero at the cost of performance."
+      ],
+      "tradeoffs": [
+        "Every write pays cross-region latency.",
+        "Losing a replica region can block writes until it is removed from the set.",
+        "Service choice is narrow. Relational services replicate asynchronously across regions."
+      ],
+      "watch": [
+        "Pre-provision: regions close enough for acceptable write latency, and enough of them that losing one does not stop writes.",
+        "Test: forced regional failure under load, proving no acknowledged write is lost and writes resume.",
+        "Ask whether zero loss applies to all data or to one ledger. A small durable log in two regions may be enough."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-active with a single write region",
+          "when": "Seconds of data loss with reconciliation is acceptable to the business."
+        }
+      ],
+      "links": [
+        {
+          "text": "Redundancy, replication, and backup",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-redundancy-replication-backup"
+        },
+        {
+          "text": "Consistency levels in Azure Cosmos DB",
+          "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/consistency-levels"
+        },
+        {
+          "text": "Service Bus geo-replication",
+          "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-replication"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_multi_write": {
+      "type": "result",
+      "title": "Active-active with multi-region write",
+      "summary": "Accept writes in every region using a service built for it, such as Azure Cosmos DB with multiple write regions or Azure Managed Redis active geo-replication. A regional loss is handled by routing alone. RTO near zero.",
+      "why": [
+        "No write failover is needed.",
+        "The data model tolerates or avoids conflicts, and the team can operate it."
+      ],
+      "tradeoffs": [
+        "Conflict resolution can silently discard updates. Last writer wins is the Cosmos DB default.",
+        "Strong consistency is not available with multiple write regions in Cosmos DB.",
+        "Highest cost and complexity on the ladder."
+      ],
+      "watch": [
+        "Pre-provision: every region at capacity to absorb a lost region, with a conflict policy chosen at container creation where a custom one is needed.",
+        "Test: continuous fault injection, regional failover in production, and conflict scenarios with real data shapes.",
+        "Writes not yet replicated out of a lost region are unavailable until it returns.",
+        "Check whether the workload justifies the mission-critical pattern with deployment stamps."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-active with a single write region",
+          "when": "Conflicts are not acceptable for this data, or the team is not ready."
+        }
+      ],
+      "links": [
+        {
+          "text": "Conflict resolution in Azure Cosmos DB",
+          "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/conflict-resolution-policies"
+        },
+        {
+          "text": "Reliability in Azure Cosmos DB",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-cosmos-db"
+        },
+        {
+          "text": "Mission-critical workloads",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/"
+        }
+      ],
+      "guide": "dr-strategies"
+    }
+  },
+  "sources": [
+    {
+      "text": "Disaster recovery design guide",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/disaster-recovery"
+    },
+    {
+      "text": "Designing a disaster recovery strategy",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/disaster-recovery"
+    },
+    {
+      "text": "Failover and failback",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-failover-failback"
+    },
+    {
+      "text": "Redundancy, replication, and backup",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-redundancy-replication-backup"
+    },
+    {
+      "text": "Azure services that support multiple regions",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-multiregion-support"
+    },
+    {
+      "text": "About Site Recovery",
+      "url": "https://learn.microsoft.com/en-us/azure/site-recovery/site-recovery-overview"
+    }
+  ]
+}

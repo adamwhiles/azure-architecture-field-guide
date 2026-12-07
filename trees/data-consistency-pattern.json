@@ -1,0 +1,480 @@
+{
+  "id": "data-consistency-pattern",
+  "title": "Choose a data consistency pattern",
+  "category": "data",
+  "summary": "Decide how to keep data consistent across writes, services, messages and read models: a local transaction, a saga, a transactional outbox, a change feed projection, event sourcing or idempotent processing.",
+  "intro": "Use this tree when a design updates more than one thing and someone has to say what happens if only part of it succeeds. Start with what has to stay consistent. The cheapest correct answer is a single database transaction, so the tree checks for that before it offers distributed patterns. A typical microservice design needs three results together: a saga for the workflow, an outbox for publishing and idempotent consumers for receiving.",
+  "assumptions": [
+    "Each service owns its data, and distributed two-phase commit across services is not available or not wanted.",
+    "Message brokers deliver at least once, so duplicates are possible.",
+    "Azure services named are examples of features that help. Check current limits and preview status on Microsoft Learn."
+  ],
+  "start": "q_goal",
+  "nodes": {
+    "q_goal": {
+      "type": "question",
+      "text": "What has to stay consistent?",
+      "help": "Pick the closest match and run the tree again for the others. Most designs have more than one of these problems.",
+      "options": [
+        { "label": "Several writes that must succeed or fail together", "next": "q_same_store" },
+        { "label": "A database write plus a published message or event", "next": "q_outbox_store" },
+        { "label": "A read model, cache or copy of the data", "next": "q_read_need" },
+        { "label": "Messages that arrive twice or out of order", "next": "q_dup_or_order" }
+      ]
+    },
+    "q_same_store": {
+      "type": "question",
+      "text": "Where does the data that must change together live?",
+      "help": "If it can live in one transactional boundary, stop there. Distributed consistency patterns are a cost you take on only when you must.",
+      "options": [
+        { "label": "One relational database", "next": "r_local_transaction" },
+        { "label": "One Azure Cosmos DB logical partition", "next": "r_cosmos_batch" },
+        { "label": "Several services, databases or partitions", "next": "q_strong" }
+      ]
+    },
+    "q_strong": {
+      "type": "question",
+      "text": "Can the business accept a short period in which the data is not yet consistent?",
+      "help": "Ask what a user or another system could see or do in that window. An order shown as pending is usually fine. A balance that is briefly wrong may not be.",
+      "options": [
+        { "label": "No, it must be atomic at all times", "next": "r_redraw_boundary" },
+        { "label": "Yes, if it converges or is undone", "next": "q_saga_shape" }
+      ]
+    },
+    "q_saga_shape": {
+      "type": "question",
+      "text": "How complex is the workflow across the services?",
+      "help": "Count the steps and the participants, and check for branching, timeouts, human approval and steps that cannot be undone.",
+      "options": [
+        { "label": "A few steps and services, stable flow", "next": "r_saga_choreography" },
+        { "label": "Many steps, branching, timeouts or approvals", "next": "r_saga_orchestration" }
+      ]
+    },
+    "q_outbox_store": {
+      "type": "question",
+      "text": "Where is the business data written?",
+      "help": "The dual-write problem: if the service commits its data and then fails before publishing, other services never learn of the change. The fix depends on what the store can do atomically.",
+      "options": [
+        { "label": "Azure Cosmos DB", "next": "r_outbox_cosmos" },
+        { "label": "A relational database", "next": "r_outbox_sql" },
+        { "label": "No database: Service Bus in, Service Bus out", "next": "r_servicebus_transaction" }
+      ]
+    },
+    "q_read_need": {
+      "type": "question",
+      "text": "What do the readers need that the source store does not give them?",
+      "help": "Faster access to the same data is a caching problem. A different shape is a projection problem. Full history is a different way of storing the data.",
+      "options": [
+        { "label": "The same data, served faster", "next": "r_cache_aside" },
+        { "label": "A different shape: joins, aggregates, search", "next": "q_cdc_store" },
+        { "label": "The full history of changes, for audit or replay", "next": "r_event_sourcing" }
+      ]
+    },
+    "q_cdc_store": {
+      "type": "question",
+      "text": "Which store holds the source data?",
+      "help": "Use the store's own change stream to feed the projection where one exists. It avoids dual writes from application code.",
+      "options": [
+        { "label": "Azure Cosmos DB", "next": "r_change_feed_view" },
+        { "label": "Azure SQL, SQL Server or another database", "next": "r_sql_cdc" }
+      ]
+    },
+    "q_dup_or_order": {
+      "type": "question",
+      "text": "Which is the main risk in message processing?",
+      "help": "Deduplication does not give you ordering, and ordering does not remove duplicates. If you have both risks, apply both results.",
+      "options": [
+        { "label": "Duplicates cause double effects", "next": "r_idempotent_consumer" },
+        { "label": "Related messages must be handled in order", "next": "r_sessions" }
+      ]
+    },
+    "r_local_transaction": {
+      "type": "result",
+      "title": "Single database transaction",
+      "summary": "Keep the writes in one ACID transaction in the relational database, for example Azure SQL Database or Azure Database for PostgreSQL. No distributed pattern is needed.",
+      "why": [
+        "All the data is in one database, so the engine provides atomicity and isolation.",
+        "It is the simplest option to build, test and reason about."
+      ],
+      "tradeoffs": [
+        "Keeps the data, and the code that changes it, coupled to one database.",
+        "Long transactions hold locks and limit throughput."
+      ],
+      "watch": [
+        "Keep transactions short, and never hold one open across a remote call.",
+        "Publishing an event after the commit is a second write. Use an outbox table in the same transaction if other services depend on it.",
+        "Use optimistic concurrency, for example a row version column, where users edit the same records."
+      ],
+      "alternatives": [
+        { "name": "Saga", "when": "The data is later split across services that each own their store." }
+      ],
+      "links": [
+        { "text": "Data considerations for microservices", "url": "https://learn.microsoft.com/en-us/azure/architecture/microservices/design/data-considerations" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_cosmos_batch": {
+      "type": "result",
+      "title": "Azure Cosmos DB transactional batch in one logical partition",
+      "summary": "Group the operations in a transactional batch. Azure Cosmos DB commits them atomically when every item shares the same logical partition key. Design the partition key so that data that changes together lives together.",
+      "why": [
+        "Azure Cosmos DB supports ACID transactions with snapshot isolation for operations within the same logical partition key.",
+        "No coordinator or compensation logic is needed."
+      ],
+      "tradeoffs": [
+        "The transactional scope is one logical partition. Operations across partition keys or containers are not atomic.",
+        "The partition key now has to serve both transaction scope and scale, which constrains the data model."
+      ],
+      "watch": [
+        "Check the documented limits on batch size before relying on large batches.",
+        "Use ETags for optimistic concurrency when several writers update the same item.",
+        "Writing an event item in the same batch gives you a transactional outbox."
+      ],
+      "alternatives": [
+        { "name": "Saga", "when": "The writes cannot share a partition key." },
+        { "name": "Relational database", "when": "The workload needs frequent multi-entity transactions and joins." }
+      ],
+      "links": [
+        { "text": "Transactional batch operations in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/transactional-batch" },
+        { "text": "Transactions and optimistic concurrency control", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/database-transactions-optimistic-concurrency" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_redraw_boundary": {
+      "type": "result",
+      "title": "Bring the data into one transactional boundary",
+      "summary": "If the business cannot tolerate any inconsistency window, do not use a saga. Put the data that must change atomically under one owner and one database transaction, even if that means merging services or changing the partition design.",
+      "why": [
+        "A saga has no isolation between steps, so other readers can see intermediate state.",
+        "Microsoft's guidance for Compensating Transaction is to use strong consistency mechanisms or atomic transactions when temporary inconsistency is not acceptable."
+      ],
+      "tradeoffs": [
+        "Couples the capabilities that share the transaction and limits their independent scaling and release.",
+        "May reverse an earlier decision to split the service."
+      ],
+      "watch": [
+        "Challenge the requirement first. Many processes that are described as atomic are handled in practice with a pending state and reconciliation.",
+        "For several Azure SQL databases, elastic database transactions let .NET applications run a transaction that spans them. Check their constraints before depending on them.",
+        "Keep the strongly consistent core small and let everything around it be eventually consistent."
+      ],
+      "alternatives": [
+        { "name": "Saga with a pending state", "when": "A visible in-progress status is acceptable to the business." }
+      ],
+      "links": [
+        { "text": "Data considerations for microservices", "url": "https://learn.microsoft.com/en-us/azure/architecture/microservices/design/data-considerations" },
+        { "text": "Elastic database transactions in Azure SQL", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-transactions-overview" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_saga_choreography": {
+      "type": "result",
+      "title": "Saga by choreography over Service Bus or Event Grid",
+      "summary": "Each service commits its local transaction and publishes an event. The next service reacts, and failure events trigger compensating transactions. There is no central coordinator.",
+      "why": [
+        "The workflow has few participants and little coordination logic.",
+        "No extra coordination service is needed, and there is no central point of failure."
+      ],
+      "tradeoffs": [
+        "The workflow is implicit, which makes it hard to follow and test as steps are added.",
+        "Risk of cyclic dependencies between participants, and no single place that knows the state of a transaction."
+      ],
+      "watch": [
+        "Publish each event with a transactional outbox so state and event cannot diverge.",
+        "Make every consumer idempotent and carry a correlation identifier through every event.",
+        "Use Service Bus topics and subscriptions for commands and events that must not be lost, and Event Grid for state-change notifications.",
+        "Move to orchestration when nobody can draw the full flow from memory."
+      ],
+      "alternatives": [
+        { "name": "Saga by orchestration", "when": "Steps, branches or participants grow, or you need a clear view of saga state." }
+      ],
+      "links": [
+        { "text": "Saga pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/saga" },
+        { "text": "Choreography pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/choreography" },
+        { "text": "Compensating Transaction pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction" }
+      ],
+      "guide": "messaging"
+    },
+    "r_saga_orchestration": {
+      "type": "result",
+      "title": "Saga by orchestration with Durable Functions",
+      "summary": "A central orchestrator tells each participant what to do, stores the state of the saga, and runs compensating transactions on failure. Azure Durable Functions or Azure Logic Apps provide the durable orchestrator.",
+      "why": [
+        "Complex workflows are easier to understand, change and monitor in one place.",
+        "The orchestrator avoids cyclic dependencies and keeps participants simple.",
+        "Durable state gives timeouts, retries and human approval steps without custom plumbing."
+      ],
+      "tradeoffs": [
+        "The orchestrator is extra coordination logic and a point of failure that must be highly available.",
+        "Sagas still have no isolation, so lost updates and dirty reads between sagas are possible."
+      ],
+      "watch": [
+        "Order the steps so that those that cannot be undone come after the ones that can be compensated.",
+        "Use countermeasures for anomalies, such as a pending status as a semantic lock, version checks and rereading values before updating.",
+        "Compensations and steps must be idempotent, because the orchestrator retries them.",
+        "Decide what happens when a compensation fails: alert, dead-letter and human review."
+      ],
+      "alternatives": [
+        { "name": "Saga by choreography", "when": "Only a few services are involved and the flow rarely changes." },
+        { "name": "Scheduler Agent Supervisor", "when": "You need an explicit supervisor that detects and recovers stalled steps." }
+      ],
+      "links": [
+        { "text": "Saga pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/saga" },
+        { "text": "Durable Functions overview", "url": "https://learn.microsoft.com/en-us/azure/durable-task/durable-functions/durable-functions-overview" },
+        { "text": "Compensating Transaction pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction" }
+      ],
+      "guide": "integration"
+    },
+    "r_outbox_cosmos": {
+      "type": "result",
+      "title": "Transactional Outbox with Cosmos DB change feed and Service Bus",
+      "summary": "Write the business item and its event items in one transactional batch. A background processor reads the change feed and publishes the events to Azure Service Bus. This is Microsoft's reference implementation of the pattern.",
+      "why": [
+        "State and event commit together, so an event is never lost and never published for a change that did not happen.",
+        "The change feed removes the need to poll for unpublished events."
+      ],
+      "tradeoffs": [
+        "The business item and its events must share a logical partition key.",
+        "Publication is asynchronous and at least once, so consumers see a delay and occasional duplicates."
+      ],
+      "watch": [
+        "Change feed order is guaranteed per partition key, not across partition keys.",
+        "Use a time to live on event items to clean up the outbox.",
+        "Set the Service Bus message identifier from the event identifier and enable duplicate detection, and still make consumers idempotent.",
+        "Monitor the lag between the write and the publication."
+      ],
+      "alternatives": [
+        { "name": "Outbox table in a relational database", "when": "The business data lives in Azure SQL or PostgreSQL." }
+      ],
+      "links": [
+        { "text": "Transactional Outbox pattern with Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-out-box-cosmos" },
+        { "text": "Change feed in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/change-feed" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_outbox_sql": {
+      "type": "result",
+      "title": "Transactional Outbox table with a relay",
+      "summary": "Insert the event into an outbox table in the same database transaction as the business change. A separate relay reads unpublished rows, publishes them to the broker and marks them as processed.",
+      "why": [
+        "One local transaction covers both the state and the intent to publish.",
+        "It works with any relational database and any broker."
+      ],
+      "tradeoffs": [
+        "A relay process to run and monitor, and a table to keep trimmed.",
+        "At-least-once publication, so consumers must handle duplicates."
+      ],
+      "watch": [
+        "The relay can poll, or react to changes. The Azure SQL trigger for Azure Functions uses SQL change tracking to invoke a function when rows change.",
+        "Preserve order per aggregate if consumers depend on it, for example with a sequence column and Service Bus sessions.",
+        "Change event streaming from SQL to Azure Event Hubs is in preview. Check its status before designing around it."
+      ],
+      "alternatives": [
+        { "name": "Change data capture on business tables", "when": "Consumers need row-level changes, not domain events, and you accept coupling them to the schema." }
+      ],
+      "links": [
+        { "text": "Transactional Outbox pattern, solution overview", "url": "https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-out-box-cosmos" },
+        { "text": "Azure SQL trigger for Functions", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-azure-sql-trigger" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_servicebus_transaction": {
+      "type": "result",
+      "title": "Service Bus transaction with send via",
+      "summary": "When a processor receives from one Service Bus entity and sends to another, put the completion of the incoming message and the outgoing sends in one Service Bus transaction, using transfers. Either all of it happens or none of it.",
+      "why": [
+        "Only messaging entities are involved, and Service Bus is a transactional broker.",
+        "It removes the window in which a message is forwarded but the original is not completed, or the reverse."
+      ],
+      "tradeoffs": [
+        "The transaction covers Service Bus operations only. It cannot include a database write.",
+        "Ties the processor to Service Bus features and SDK support."
+      ],
+      "watch": [
+        "The Basic tier does not support transactions. Standard and Premium do.",
+        "Check SDK support for your language. Microsoft documents that the JavaScript SDK does not support transactions.",
+        "If the processor also writes to a database, you are back to a dual write: use an outbox and idempotent processing."
+      ],
+      "alternatives": [
+        { "name": "Idempotent Consumer", "when": "Transactions are not available in your tier or SDK, or a database is involved." }
+      ],
+      "links": [
+        { "text": "Transactions in Azure Service Bus", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-transactions" }
+      ],
+      "guide": "messaging"
+    },
+    "r_cache_aside": {
+      "type": "result",
+      "title": "Cache-Aside with Azure Managed Redis",
+      "summary": "Read from the cache, fall back to the store on a miss and populate the cache. On update, write to the store first and then invalidate the cache entry. Set expiry to match how stale the data may be.",
+      "why": [
+        "Readers need the same data faster, not a different shape.",
+        "The source store stays the single system of record."
+      ],
+      "tradeoffs": [
+        "No consistency guarantee between cache and store, and a short stale window after writes.",
+        "A cold or unavailable cache sends the full load to the store."
+      ],
+      "watch": [
+        "Update the store before invalidating the cache, never the other way round.",
+        "Do not cache sensitive per-user data in a shared cache without keying it by user.",
+        "Where read-after-write freshness matters, consider write-through caching instead.",
+        "Protect the store with a circuit breaker for the case where the cache is down."
+      ],
+      "alternatives": [
+        { "name": "Materialized View", "when": "Readers need joined, aggregated or reshaped data." }
+      ],
+      "links": [
+        { "text": "Cache-Aside pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside" },
+        { "text": "Caching guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/caching" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_event_sourcing": {
+      "type": "result",
+      "title": "Event Sourcing with projected read models",
+      "summary": "Store every change as an immutable event in an append-only store that is the system of record, and build read models as projections (CQRS with Materialized View). Adopt it only where history, audit or replay is a real requirement.",
+      "why": [
+        "The full sequence of changes, with intent, is itself the requirement.",
+        "State and read models can be rebuilt or reshaped by replaying events."
+      ],
+      "tradeoffs": [
+        "Microsoft describes it as a complex pattern with significant trade-offs. It changes how the whole system stores and reads data.",
+        "Read models are eventually consistent, and event schemas must be versioned for the life of the system."
+      ],
+      "watch": [
+        "Immutable events conflict with personal data deletion rules. Keep personal data outside the events or use crypto-shredding.",
+        "Use optimistic concurrency on each stream, and snapshots for long streams.",
+        "The Learn pattern page names no Azure event store service. Choose a purpose-built event store or build the behavior on a general database.",
+        "Apply it to the part of the domain that needs it, not to the whole system."
+      ],
+      "alternatives": [
+        { "name": "Change feed projection", "when": "You need derived read models but not the full history as the system of record." },
+        { "name": "Audit table or temporal data", "when": "The requirement is only a record of who changed what." }
+      ],
+      "links": [
+        { "text": "Event Sourcing pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/event-sourcing" },
+        { "text": "CQRS pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_change_feed_view": {
+      "type": "result",
+      "title": "Materialized View from the Cosmos DB change feed",
+      "summary": "Use the change feed, through the Azure Functions trigger or the change feed processor, to keep a read-optimized projection up to date in another container or store. This gives CQRS without dual writes from application code.",
+      "why": [
+        "The change feed is a persistent, ordered record of changes that can be processed asynchronously and incrementally.",
+        "The write path stays simple and the projection can be rebuilt from the source."
+      ],
+      "tradeoffs": [
+        "The view lags the source, so readers see eventually consistent data.",
+        "Projection code, extra storage and throughput to pay for and monitor."
+      ],
+      "watch": [
+        "Latest version mode does not capture deletes. Use a soft-delete marker with a time to live, or evaluate all versions and deletes mode.",
+        "The change feed processor gives at-least-once processing, so the projection must be idempotent.",
+        "Order is guaranteed per partition key only.",
+        "Apply the source data's access control and retention rules to the view."
+      ],
+      "alternatives": [
+        { "name": "Cache-Aside", "when": "Readers want the same items faster and no new shape." },
+        { "name": "Index Table", "when": "You only need lookup by a different key." }
+      ],
+      "links": [
+        { "text": "Change feed in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/change-feed" },
+        { "text": "Change feed modes", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/change-feed-modes" },
+        { "text": "Materialized View pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/materialized-view" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sql_cdc": {
+      "type": "result",
+      "title": "Projection from SQL change tracking or change data capture",
+      "summary": "Feed the read model from the database's own change mechanism. Change tracking tells you which rows changed, synchronously with the write and without history. Change data capture reads the transaction log asynchronously and keeps the historical changes.",
+      "why": [
+        "The database already knows what changed, so application code does not have to write twice.",
+        "Works for existing applications whose write path you would rather not modify."
+      ],
+      "tradeoffs": [
+        "Consumers are coupled to table structure, not to business events.",
+        "Change tracking adds some overhead to writes. Change data capture adds log reading, storage and cleanup."
+      ],
+      "watch": [
+        "Choose change tracking for sync-style consumers that need the current row, and change data capture when every intermediate change matters.",
+        "The Azure SQL trigger for Azure Functions is built on change tracking.",
+        "For databases without a suitable change stream, publish domain events through a transactional outbox instead.",
+        "Make the projection idempotent and able to rebuild from a full reload."
+      ],
+      "alternatives": [
+        { "name": "Indexed or materialized view in the database", "when": "The read shape can be served from the same database." },
+        { "name": "Transactional Outbox", "when": "Consumers should receive business events, not row changes." }
+      ],
+      "links": [
+        { "text": "Track data changes: change data capture and change tracking", "url": "https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/track-data-changes-sql-server" },
+        { "text": "Azure SQL trigger for Functions", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-bindings-azure-sql-trigger" },
+        { "text": "Materialized View pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/materialized-view" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_idempotent_consumer": {
+      "type": "result",
+      "title": "Idempotent Consumer with a deduplication record",
+      "summary": "Give every message a stable key, record processed keys in the same transaction as the business change, and skip repeats. Prefer naturally idempotent operations such as upserts where the model allows.",
+      "why": [
+        "At-least-once delivery is the default for most brokers, including Azure Service Bus and Azure Event Hubs.",
+        "It turns duplicate delivery from a correctness risk into a tolerated condition, which also makes retries safe."
+      ],
+      "tradeoffs": [
+        "A deduplication store to size, expire and keep atomic with the business write.",
+        "A little latency and cost on every message."
+      ],
+      "watch": [
+        "Set the key at the producer from a business identifier, not from a value generated on each send.",
+        "Service Bus duplicate detection works at the transport layer within a time window and is not a substitute for consumer logic.",
+        "A uniqueness constraint, for example on the item identifier within an Azure Cosmos DB partition, can act as the atomic marker.",
+        "Pass the key on to downstream calls so that they can deduplicate too."
+      ],
+      "alternatives": [
+        { "name": "Accept duplicates", "when": "A repeat is harmless and a deduplication store would cost more than the duplicate." }
+      ],
+      "links": [
+        { "text": "Idempotent Consumer pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer" },
+        { "text": "Service Bus duplicate detection", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/duplicate-detection" }
+      ],
+      "guide": "messaging"
+    },
+    "r_sessions": {
+      "type": "result",
+      "title": "Sequential Convoy with Service Bus sessions",
+      "summary": "Set a session identifier on related messages. Azure Service Bus delivers each session in order to one consumer at a time, while different sessions are processed in parallel.",
+      "why": [
+        "Order matters within a group such as an order, account or device, and not across groups.",
+        "Sessions keep ordering without giving up scale-out across groups."
+      ],
+      "tradeoffs": [
+        "Processing within a session is sequential, which limits throughput per group.",
+        "A message that keeps failing blocks the messages behind it in the same session."
+      ],
+      "watch": [
+        "Producers must set the session identifier correctly on every message.",
+        "Define dead-letter handling so one poison message does not stall a session indefinitely.",
+        "Add a version or sequence number so that consumers can reject stale updates, and use optimistic concurrency on the stored record.",
+        "For high-volume streams, Azure Event Hubs keeps order within a partition when related events share a partition key."
+      ],
+      "alternatives": [
+        { "name": "Competing Consumers", "when": "Order does not matter. It is simpler and scales further." },
+        { "name": "Idempotent Consumer", "when": "The problem is duplicates, not order." }
+      ],
+      "links": [
+        { "text": "Sequential Convoy pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/sequential-convoy" },
+        { "text": "Service Bus message sessions", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-sessions" }
+      ],
+      "guide": "messaging"
+    }
+  },
+  "sources": [
+    { "text": "Cloud design patterns", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/" },
+    { "text": "Saga pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/saga" },
+    { "text": "Transactional Outbox pattern with Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-out-box-cosmos" },
+    { "text": "Data considerations for microservices", "url": "https://learn.microsoft.com/en-us/azure/architecture/microservices/design/data-considerations" }
+  ]
+}

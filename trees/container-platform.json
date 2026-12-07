@@ -1,0 +1,425 @@
+{
+  "id": "container-platform",
+  "title": "Choose a container platform",
+  "category": "architecture",
+  "summary": "Decide between AKS Automatic, AKS Standard, Container Apps, App Service containers, Container Instances, Azure Red Hat OpenShift and Functions on Container Apps.",
+  "intro": "Use this tree once you know the workload will run in containers. It asks about hard constraints first (OpenShift, Windows, the Kubernetes API, isolation and compliance), then workload shape, then team skills. For most line-of-business applications the honest result is Container Apps. AKS should follow from a named requirement.",
+  "assumptions": [
+    "The workload is containerized or will be. If not, start with the compute selection tree.",
+    "Images are Linux on x64 unless you answer that Windows containers are needed.",
+    "A container registry (Azure Container Registry, Premium for private networking) is part of every result."
+  ],
+  "start": "q_openshift",
+  "nodes": {
+    "q_openshift": {
+      "type": "question",
+      "text": "Has the organization standardized on Red Hat OpenShift?",
+      "help": "Existing OpenShift clusters, operators, pipelines and a Red Hat support relationship that the workload is expected to use.",
+      "options": [
+        { "label": "Yes", "next": "r_aro" },
+        { "label": "No", "next": "q_windows" }
+      ]
+    },
+    "q_windows": {
+      "type": "question",
+      "text": "Do any of the containers need Windows?",
+      "help": "Container Apps and AKS Automatic run Linux containers only.",
+      "options": [
+        { "label": "Yes, one or a few web apps", "next": "r_app_service_windows" },
+        { "label": "Yes, many services or Kubernetes is needed", "next": "r_aks_windows" },
+        { "label": "No, Linux only", "next": "q_k8s_api" }
+      ]
+    },
+    "q_k8s_api": {
+      "type": "question",
+      "text": "Does anything you deploy need the Kubernetes API?",
+      "help": "Custom resource definitions, operators, vendor Helm charts, DaemonSets, admission webhooks, or tooling that talks to the API server.",
+      "options": [
+        { "label": "Yes", "next": "q_standard_only" },
+        { "label": "No", "next": "q_isolation" }
+      ]
+    },
+    "q_isolation": {
+      "type": "question",
+      "text": "Do you need network policy between components, a service mesh you configure, privileged containers or UDP?",
+      "help": "Container Apps offers automatic mutual TLS and Dapr, but no network policy inside an environment, no privileged containers and only HTTP or TCP ingress.",
+      "options": [
+        { "label": "Yes", "next": "q_standard_only" },
+        { "label": "No", "next": "q_compliance" }
+      ]
+    },
+    "q_compliance": {
+      "type": "question",
+      "text": "Is runtime threat detection on the container host, or hosting many isolated teams on one shared platform, a hard requirement?",
+      "help": "Defender for Containers runtime protection is available only for AKS. A Container Apps environment is a single security boundary.",
+      "options": [
+        { "label": "Yes", "next": "q_standard_only" },
+        { "label": "No", "next": "q_workload" }
+      ]
+    },
+    "q_workload": {
+      "type": "question",
+      "text": "What are you running?",
+      "options": [
+        { "label": "Several services, workers or jobs", "next": "q_gpu" },
+        { "label": "One HTTP web app or API", "next": "q_single_app" },
+        { "label": "Azure Functions code in a container", "next": "r_functions_aca" },
+        { "label": "A single task, agent or burst container", "next": "r_aci" }
+      ]
+    },
+    "q_single_app": {
+      "type": "question",
+      "text": "For the single app, which matters more?",
+      "help": "App Service charges for plan instances all the time and offers deployment slots. Container Apps charges for use and can scale to zero.",
+      "options": [
+        { "label": "Scale to zero or event-driven scaling", "next": "r_aca" },
+        { "label": "Team uses App Service, steady traffic", "next": "r_app_service" }
+      ]
+    },
+    "q_gpu": {
+      "type": "question",
+      "text": "Do the workloads need GPUs?",
+      "options": [
+        { "label": "No", "next": "r_aca" },
+        { "label": "Yes, bursty inference", "next": "r_aca_gpu" },
+        { "label": "Yes, sustained or large GPU fleet", "next": "q_standard_only" }
+      ]
+    },
+    "q_standard_only": {
+      "type": "question",
+      "text": "Do you need any of: a network plugin other than Azure CNI Overlay with Cilium, long-term support, hand-managed node pools, or relaxed pod security?",
+      "help": "AKS Automatic preconfigures these and enforces deployment safeguards. Needing to change them means AKS Standard.",
+      "options": [
+        { "label": "Yes", "next": "q_multi_cluster" },
+        { "label": "No", "next": "q_skills" }
+      ]
+    },
+    "q_skills": {
+      "type": "question",
+      "text": "Who will operate the cluster?",
+      "help": "Operating means Kubernetes upgrades, node images, add-ons, ingress, policy and capacity, continuously.",
+      "options": [
+        { "label": "A small team that wants Azure to run it", "next": "r_aks_automatic" },
+        { "label": "A platform team that wants full control", "next": "q_multi_cluster" }
+      ]
+    },
+    "q_multi_cluster": {
+      "type": "question",
+      "text": "Will you run more than a few clusters, across regions or environments?",
+      "options": [
+        { "label": "Yes", "next": "r_aks_fleet" },
+        { "label": "No, one or two clusters", "next": "r_aks_standard" }
+      ]
+    },
+    "r_aro": {
+      "type": "result",
+      "title": "Azure Red Hat OpenShift",
+      "summary": "Use Azure Red Hat OpenShift so the workload runs on the organization's standard platform, jointly operated and supported by Microsoft and Red Hat.",
+      "why": [
+        "OpenShift tooling, operators and the developer experience carry over unchanged.",
+        "A single support path covers the platform and Red Hat software.",
+        "Managed identity clusters and private clusters are supported."
+      ],
+      "tradeoffs": [
+        "An OpenShift license component is charged on worker nodes in addition to VM cost.",
+        "Standard clusters run at least three control plane and three worker nodes in your subscription."
+      ],
+      "watch": [
+        "The hosted control planes architecture lowers the footprint for new clusters, but existing clusters cannot migrate to it.",
+        "Windows worker nodes are not supported.",
+        "Clusters created with a service principal cannot be converted to managed identity.",
+        "Confirm egress requirements for your version before writing firewall rules."
+      ],
+      "alternatives": [
+        { "name": "AKS", "when": "The OpenShift standard is a preference and not a mandate, and cost matters more than consistency." }
+      ],
+      "links": [
+        { "text": "Azure Red Hat OpenShift overview", "url": "https://learn.microsoft.com/en-us/azure/openshift/intro-openshift" },
+        { "text": "Azure Red Hat OpenShift release notes", "url": "https://learn.microsoft.com/en-us/azure/openshift/azure-redhat-openshift-release-notes" }
+      ],
+      "guide": "containers"
+    },
+    "r_app_service_windows": {
+      "type": "result",
+      "title": "App Service with Windows containers (Premium v3 or Isolated)",
+      "summary": "Host the Windows containers on App Service. It is the only managed platform outside Kubernetes that runs Windows containers.",
+      "why": [
+        "Only a few Windows web apps are involved, so a cluster is not justified.",
+        "Deployment slots, private endpoints and virtual network integration are available."
+      ],
+      "tradeoffs": [
+        "HTTP workloads only, with plan-level scaling and no scale to zero.",
+        "Windows and Linux apps need separate plans."
+      ],
+      "watch": [
+        "Windows containers are not available on Premium v4.",
+        "Windows Server 2025 base images are not supported.",
+        "Each Windows container app uses an extra subnet address per instance with virtual network integration."
+      ],
+      "alternatives": [
+        { "name": "AKS Standard with Windows node pools", "when": "There are many Windows services or non-HTTP workloads." },
+        { "name": "Managed Instance on App Service", "when": "The app does not need to be a container and only has OS-level dependencies." }
+      ],
+      "links": [
+        { "text": "Configure a custom container for App Service", "url": "https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container" }
+      ],
+      "guide": "compute"
+    },
+    "r_aks_windows": {
+      "type": "result",
+      "title": "AKS Standard with Windows node pools",
+      "summary": "Use AKS Standard with a Linux system node pool and Windows Server user node pools. AKS Automatic does not support Windows nodes.",
+      "why": [
+        "It is the only Azure container platform that orchestrates Windows containers at scale.",
+        "Linux and Windows workloads can share one cluster."
+      ],
+      "tradeoffs": [
+        "Full AKS Standard operations, plus Windows node image and base image lifecycles.",
+        "Several features are Linux only: Cilium data plane, node auto-provisioning, network isolated clusters and the Istio add-on."
+      ],
+      "watch": [
+        "The first system node pool must be Linux.",
+        "Windows Server 2022 node pools lose support on 30 June 2028. Windows Server 2019 is already unsupported.",
+        "Azure Network Policy Manager support for Windows has ended. Calico is the remaining network policy option.",
+        "Behind a firewall, Windows nodes need extra endpoints for Windows binaries and updates."
+      ],
+      "alternatives": [
+        { "name": "App Service with Windows containers", "when": "It is one or a few HTTP apps." },
+        { "name": "Virtual machines", "when": "The Windows software cannot run in a supported container image." }
+      ],
+      "links": [
+        { "text": "Windows container considerations with AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/windows-vs-linux-containers" },
+        { "text": "Upgrade the Windows OS version in AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/upgrade-windows-os" }
+      ],
+      "guide": "containers"
+    },
+    "r_aca": {
+      "type": "result",
+      "title": "Azure Container Apps, Consumption profile",
+      "summary": "Run the workload in a workload profiles environment on the Consumption profile. This is the right default for most line-of-business APIs, services, workers and jobs.",
+      "why": [
+        "Nothing in the workload needs the Kubernetes API or stricter isolation.",
+        "Scaling rules, ingress, managed certificates, revisions and jobs are built in.",
+        "Apps scale to zero and are billed per second of use."
+      ],
+      "tradeoffs": [
+        "You accept the platform's opinions: no Kubernetes resources, no network policy, no privileged containers.",
+        "One environment is one security boundary, so separate workloads need separate environments."
+      ],
+      "watch": [
+        "Zone redundancy, network type and subnet size are fixed when the environment is created.",
+        "Use an internal environment behind Application Gateway or Front Door Premium when a web application firewall is required.",
+        "With egress through a firewall, allow the Microsoft container registry endpoints and identity endpoints the environment needs.",
+        "Add a Dedicated profile for steady heavy services or when replicas need more than 4 vCPUs and 8 GiB."
+      ],
+      "alternatives": [
+        { "name": "AKS Automatic", "when": "A Kubernetes API requirement appears later. The container images move across unchanged." },
+        { "name": "App Service", "when": "It is a single steady web app and deployment slots are preferred." }
+      ],
+      "links": [
+        { "text": "Comparing Container Apps with other Azure container options", "url": "https://learn.microsoft.com/en-us/azure/container-apps/compare-options" },
+        { "text": "Networking in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/networking" },
+        { "text": "Reliability in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-container-apps" }
+      ],
+      "guide": "containers"
+    },
+    "r_aca_gpu": {
+      "type": "result",
+      "title": "Azure Container Apps with serverless GPUs",
+      "summary": "Run the GPU services on Consumption GPU workload profiles in Container Apps, alongside the rest of the workload on the Consumption profile.",
+      "why": [
+        "GPU replicas scale to zero and are billed per second, which suits bursty inference.",
+        "The GPU services share an environment, ingress and identity with the other services."
+      ],
+      "tradeoffs": [
+        "A fixed choice of GPU types (NVIDIA T4 and A100) in a limited set of regions.",
+        "One container per app can use the GPU, with no fractional or multi-GPU replicas."
+      ],
+      "watch": [
+        "Serverless GPUs need a workload profiles environment.",
+        "Cold start includes pulling large model images. Keep a minimum replica if latency matters.",
+        "Check regional GPU availability and quota early."
+      ],
+      "alternatives": [
+        { "name": "AKS with GPU node pools", "when": "GPU use is sustained, needs other GPU types, or needs scheduling control." },
+        { "name": "Managed model endpoints", "when": "You are hosting a model that a managed AI service already offers." }
+      ],
+      "links": [
+        { "text": "Serverless GPUs in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/gpu-serverless-overview" }
+      ],
+      "guide": "containers"
+    },
+    "r_app_service": {
+      "type": "result",
+      "title": "App Service with a custom Linux container",
+      "summary": "Run the single container on App Service (Web App for Containers) on a Premium plan. It suits one HTTP app with steady traffic and a team that already works with App Service.",
+      "why": [
+        "Deployment slots, built-in authentication and diagnostics are familiar and included.",
+        "Steady traffic fits per-instance pricing."
+      ],
+      "tradeoffs": [
+        "No scale to zero and no per-service scaling inside a plan.",
+        "Health probing is coarser than on Container Apps or AKS: no readiness probe."
+      ],
+      "watch": [
+        "Docker Compose multi-container apps retire on 31 March 2027. Use sidecars.",
+        "Use at least two instances on a zone-redundant Premium plan for production.",
+        "Image pull over the virtual network is a separate setting from application traffic routing."
+      ],
+      "alternatives": [
+        { "name": "Azure Container Apps", "when": "More services, workers or jobs are coming, or scale to zero matters." }
+      ],
+      "links": [
+        { "text": "Configure a custom container for App Service", "url": "https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container" },
+        { "text": "Sidecars in Azure App Service", "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-sidecar" }
+      ],
+      "guide": "compute"
+    },
+    "r_functions_aca": {
+      "type": "result",
+      "title": "Azure Functions on Container Apps",
+      "summary": "Deploy the function app as a container app of the Functions kind. You keep triggers and bindings, get event-driven scale rules generated for you, and run beside your other containers.",
+      "why": [
+        "The code uses the Functions programming model but needs a custom image or GPU.",
+        "It is the fully supported way to run Functions in containers without managing Kubernetes."
+      ],
+      "tradeoffs": [
+        "No deployment slots. Releases use revisions.",
+        "Each revision needs its own storage account."
+      ],
+      "watch": [
+        "Use the native Container Apps model. The older integration through the App Service resource provider is documented as legacy.",
+        "Durable Functions autoscaling supports the Durable Task Scheduler and SQL Server backends.",
+        "Ingress must be enabled for automatic scaling."
+      ],
+      "alternatives": [
+        { "name": "Functions Flex Consumption", "when": "A custom container is not required. It is the default serverless plan." },
+        { "name": "Functions Premium with a custom container", "when": "You need App Service features such as deployment slots." }
+      ],
+      "links": [
+        { "text": "Azure Functions on Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/functions-overview" }
+      ],
+      "guide": "compute"
+    },
+    "r_aci": {
+      "type": "result",
+      "title": "Azure Container Instances",
+      "summary": "Run the container as a container group in Azure Container Instances. Use it as a building block for tasks, agents and burst capacity, not as an application platform.",
+      "why": [
+        "A single isolated container is needed on demand with nothing to maintain.",
+        "Confidential and standby pool options exist for sensitive or fast-start cases."
+      ],
+      "tradeoffs": [
+        "No scaling, load balancing, rolling updates or certificates.",
+        "Zone support is pinning to one zone only."
+      ],
+      "watch": [
+        "GPU container groups were retired on 14 July 2025.",
+        "Multi-container groups are Linux only.",
+        "NGroups, which manages sets of container groups, is still in preview."
+      ],
+      "alternatives": [
+        { "name": "Container Apps jobs", "when": "You want schedules, event triggers and retries managed for you." },
+        { "name": "AKS virtual nodes", "when": "An existing cluster needs burst capacity." }
+      ],
+      "links": [
+        { "text": "Azure Container Instances overview", "url": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview" }
+      ],
+      "guide": "containers"
+    },
+    "r_aks_automatic": {
+      "type": "result",
+      "title": "AKS Automatic",
+      "summary": "Use AKS Automatic: full Kubernetes API with node provisioning, upgrades, networking and security defaults preconfigured and run by Azure. Microsoft describes it as the recommended production default.",
+      "why": [
+        "The workload needs Kubernetes, but nothing requires changing the defaults Automatic enforces.",
+        "System node pools, node auto-provisioning and automatic upgrades remove most day-two work.",
+        "It includes the Standard tier uptime SLA and a pod readiness SLA."
+      ],
+      "tradeoffs": [
+        "Preconfigured choices cannot be changed: Azure CNI Overlay with Cilium, Azure RBAC, deployment safeguards in enforce mode, automatic upgrades.",
+        "Linux nodes only."
+      ],
+      "watch": [
+        "Vendor charts that need privileged settings may be rejected by deployment safeguards.",
+        "Set a planned maintenance window so automatic upgrades land when you expect them.",
+        "With a custom virtual network and firewall egress, the required AKS endpoints still apply.",
+        "Review ingress: new clusters from Kubernetes 1.36 use Gateway API through the application routing add-on."
+      ],
+      "alternatives": [
+        { "name": "AKS Standard", "when": "You need Windows nodes, another network plugin, long-term support or hand-managed node pools." },
+        { "name": "Azure Container Apps", "when": "The Kubernetes API requirement turns out to be avoidable." }
+      ],
+      "links": [
+        { "text": "Introduction to AKS Automatic", "url": "https://learn.microsoft.com/en-us/azure/aks/intro-aks-automatic" },
+        { "text": "AKS pricing tiers", "url": "https://learn.microsoft.com/en-us/azure/aks/free-standard-pricing-tiers" }
+      ],
+      "guide": "containers"
+    },
+    "r_aks_standard": {
+      "type": "result",
+      "title": "AKS Standard on the Standard or Premium tier",
+      "summary": "Use AKS Standard with the Standard control plane tier, or Premium if you need long-term support. You choose and operate the network plugin, node pools, ingress, egress and upgrade channels.",
+      "why": [
+        "A requirement needs configuration that AKS Automatic does not allow.",
+        "A platform team is in place to own the cluster lifecycle.",
+        "Every AKS feature and VM size is available."
+      ],
+      "tradeoffs": [
+        "The highest operational burden: Kubernetes versions, node images, add-ons, ingress and policy are yours.",
+        "Insecure defaults must be changed: Free tier, local accounts, manual upgrades."
+      ],
+      "watch": [
+        "Choose Azure CNI Overlay unless pods need routable addresses. Kubenet retires on 31 March 2028.",
+        "Create node pools across zones. Zones cannot be changed later.",
+        "Do not start on NGINX ingress. Use Gateway API through the application routing add-on or Application Gateway for Containers.",
+        "With firewall egress, use the AKS FQDN tag or the published list, or build a network isolated cluster."
+      ],
+      "alternatives": [
+        { "name": "AKS Automatic", "when": "The requirement that pushed you to Standard can be dropped." },
+        { "name": "Azure Kubernetes Fleet Manager", "when": "The number of clusters grows and upgrades need coordinating." }
+      ],
+      "links": [
+        { "text": "AKS CNI networking overview", "url": "https://learn.microsoft.com/en-us/azure/aks/concepts-network-cni-overview" },
+        { "text": "Outbound network and FQDN rules for AKS clusters", "url": "https://learn.microsoft.com/en-us/azure/aks/outbound-rules-control-egress" },
+        { "text": "Automatically upgrade an AKS cluster", "url": "https://learn.microsoft.com/en-us/azure/aks/auto-upgrade-cluster" }
+      ],
+      "guide": "containers"
+    },
+    "r_aks_fleet": {
+      "type": "result",
+      "title": "AKS Standard clusters managed with Azure Kubernetes Fleet Manager",
+      "summary": "Run AKS Standard clusters as members of a fleet. Fleet Manager stages Kubernetes and node image upgrades across clusters and, with a hub, places resources on selected members.",
+      "why": [
+        "Many clusters need upgrades in a controlled order with approvals.",
+        "The same baseline configuration must exist on every cluster.",
+        "Upgrade orchestration without a hub cluster has no charge."
+      ],
+      "tradeoffs": [
+        "A hub cluster adds cost and another component to operate.",
+        "Some cross-cluster load balancing features are still in preview."
+      ],
+      "watch": [
+        "Fleet Manager is not a global load balancer for user traffic. Use Front Door or Traffic Manager.",
+        "Every region's clusters need the registry replicated to that region.",
+        "AKS Automatic clusters can also be fleet members if their defaults fit.",
+        "Decide per-cluster versus shared-cluster tenancy before the cluster count grows by default."
+      ],
+      "alternatives": [
+        { "name": "Fewer, larger shared clusters", "when": "Isolation by namespace and policy is acceptable and the cluster count is driven by habit." },
+        { "name": "GitOps only", "when": "Configuration consistency is the need and upgrade ordering is not." }
+      ],
+      "links": [
+        { "text": "Azure Kubernetes Fleet Manager overview", "url": "https://learn.microsoft.com/en-us/azure/kubernetes-fleet/overview" },
+        { "text": "Choose a Fleet Manager configuration", "url": "https://learn.microsoft.com/en-us/azure/kubernetes-fleet/concepts-choosing-fleet" }
+      ],
+      "guide": "containers"
+    }
+  },
+  "sources": [
+    { "text": "Choose an Azure container service", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/choose-azure-container-service" },
+    { "text": "General architectural considerations for choosing an Azure container service", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/container-service-general-considerations" },
+    { "text": "Comparing Container Apps with other Azure container options", "url": "https://learn.microsoft.com/en-us/azure/container-apps/compare-options" },
+    { "text": "Introduction to AKS Automatic", "url": "https://learn.microsoft.com/en-us/azure/aks/intro-aks-automatic" }
+  ]
+}

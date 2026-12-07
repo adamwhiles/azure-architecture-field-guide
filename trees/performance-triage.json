@@ -1,0 +1,468 @@
+{
+  "id": "performance-triage",
+  "title": "Performance triage: from symptom to cause",
+  "category": "performance",
+  "summary": "Start from what users see, such as slow everywhere, slow under load, slow far away, timeouts, slow first request or throttling, and get the likely cause and the fix.",
+  "intro": "Use this tree when a workload misses its response time or throughput targets, or when reviewing a design for the performance problems it is likely to have. It works from the symptom to the most common cause and names the antipattern, scaling fix or caching fix to look at. You need end-to-end traces for a slow request and resource metrics under load. If you have neither, the first result you need is the one about measuring.",
+  "assumptions": [
+    "Distributed tracing is available, for example Application Insights with OpenTelemetry, so that time per hop can be seen.",
+    "The symptom is reproducible or visible in telemetry. One-off incidents need incident analysis, not triage.",
+    "Fix causes in the order the tree gives. Adding capacity before finding the bottleneck usually moves it."
+  ],
+  "start": "q_symptom",
+  "nodes": {
+    "q_symptom": {
+      "type": "question",
+      "text": "What is the main symptom?",
+      "help": "Use percentiles. A healthy average can hide a slow 95th or 99th percentile, which is what users complain about.",
+      "options": [
+        { "label": "Slow all the time, even at low load", "next": "q_always_where" },
+        { "label": "Slow or failing only under load", "next": "q_load_where" },
+        { "label": "Slow only for some users or locations", "next": "q_distance" },
+        { "label": "Slow first request, then fine", "next": "r_cold_start" },
+        { "label": "Intermittent timeouts or 429 errors", "next": "q_intermittent" }
+      ]
+    },
+    "q_always_where": {
+      "type": "question",
+      "text": "Where does the trace of one slow request spend its time?",
+      "help": "Open an end-to-end transaction in Application Insights and look at the duration of each dependency call.",
+      "options": [
+        { "label": "In database calls", "next": "q_db" },
+        { "label": "In many small calls to other services", "next": "r_chatty_io" },
+        { "label": "In network hops via a firewall or on-premises", "next": "r_hairpin" },
+        { "label": "In application code, or not known", "next": "r_profile_and_measure" }
+      ]
+    },
+    "q_db": {
+      "type": "question",
+      "text": "What does the database show while it is slow?",
+      "help": "Use the engine's query performance views, such as Query Store or Query Performance Insight, and its resource metrics.",
+      "options": [
+        { "label": "Costly queries, scans, large result sets", "next": "r_database_tuning" },
+        { "label": "Queries are fine, resource limits are hit", "next": "r_data_scale" }
+      ]
+    },
+    "q_load_where": {
+      "type": "question",
+      "text": "What saturates first as load rises?",
+      "options": [
+        { "label": "CPU or memory on application instances", "next": "q_autoscale_present" },
+        { "label": "Threads or connections, while CPU is low", "next": "r_sync_io_pool" },
+        { "label": "The database", "next": "q_db" },
+        { "label": "Background work on the same instances", "next": "r_busy_front_end" },
+        { "label": "Not known", "next": "r_profile_and_measure" }
+      ]
+    },
+    "q_autoscale_present": {
+      "type": "question",
+      "text": "How is the compute tier sized and scaled?",
+      "options": [
+        { "label": "Burstable SKU (B-series or burstable tier)", "next": "r_burstable_credits" },
+        { "label": "Fixed, at maximum, or autoscale is late", "next": "r_scale_out" },
+        { "label": "It scales, then the database fails", "next": "q_db" }
+      ]
+    },
+    "q_distance": {
+      "type": "question",
+      "text": "What do the slow users have in common?",
+      "options": [
+        { "label": "They are far from the Azure region", "next": "r_global_acceleration" },
+        { "label": "They come through a corporate network", "next": "r_hairpin" },
+        { "label": "One tenant, or they share with a heavy one", "next": "r_noisy_neighbor" }
+      ]
+    },
+    "q_intermittent": {
+      "type": "question",
+      "text": "What does the failing call look like?",
+      "options": [
+        { "label": "HTTP 429 or a throttling response", "next": "r_throttling" },
+        { "label": "Timeouts that spread when a dependency is ill", "next": "r_retry_storm" },
+        { "label": "Outbound connection failures under load", "next": "r_sync_io_pool" },
+        { "label": "Slowdowns that follow another tenant's load", "next": "r_noisy_neighbor" }
+      ]
+    },
+    "r_profile_and_measure": {
+      "type": "result",
+      "title": "Measure before changing anything",
+      "summary": "Instrument with OpenTelemetry and Application Insights, run a load test with Azure Load Testing that reproduces the problem, and use the profiler to find the hot path. Then come back to this tree with evidence.",
+      "why": [
+        "Without a trace and resource metrics, every fix is a guess",
+        "A profiler shows which code path uses the time, which metrics alone cannot"
+      ],
+      "tradeoffs": [
+        "Instrumentation and a production-like test environment cost time and money",
+        "Telemetry volume adds ingestion cost. Use sampling, but keep failures and slow requests"
+      ],
+      "watch": [
+        "Set numeric targets per flow first, as percentiles, so that there is a definition of slow",
+        "Test with production-like data volumes. Many problems appear only when tables are large",
+        "Include server-side metrics in the load test so that client latency can be tied to a saturated resource",
+        "Application Insights Code Optimizations can point at inefficient code paths from profiler data"
+      ],
+      "alternatives": [
+        { "name": "Synthetic availability tests", "when": "You first need a baseline of response time from several locations." }
+      ],
+      "links": [
+        { "text": "What is Azure Load Testing?", "url": "https://learn.microsoft.com/en-us/azure/app-testing/load-testing/overview-what-is-azure-load-testing" },
+        { "text": "Architecture strategies for performance testing", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/performance-test" },
+        { "text": "Application Insights overview", "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/app/app-insights-overview" }
+      ],
+      "guide": "performance"
+    },
+    "r_chatty_io": {
+      "type": "result",
+      "title": "Chatty I/O: batch the calls",
+      "summary": "The request makes many small calls where a few larger ones would do. Batch requests, fetch related data in one call, cache reference data, and run independent calls in parallel.",
+      "why": [
+        "Each call pays network latency, connection handling and serialization, which add up across dozens of calls",
+        "Low load does not help because the cost is per request"
+      ],
+      "tradeoffs": [
+        "Coarser calls can fetch more than is needed. Do not swing to extraneous fetching",
+        "Batch endpoints need designing and versioning"
+      ],
+      "watch": [
+        "Look for a query inside a loop, the classic one-plus-N pattern from object-relational mappers",
+        "Cross-region or on-premises calls multiply the effect. Co-locate chatty components",
+        "An API gateway or backend for frontend can aggregate calls for mobile and browser clients"
+      ],
+      "alternatives": [
+        { "name": "Materialized view", "when": "The many calls assemble a view that could be precomputed." }
+      ],
+      "links": [
+        { "text": "Chatty I/O antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/chatty-io/" }
+      ],
+      "guide": "antipatterns"
+    },
+    "r_hairpin": {
+      "type": "result",
+      "title": "Remove the inspection or on-premises hairpin from the hot path",
+      "summary": "Traffic is detouring through a central firewall, a hub in another region or an on-premises proxy. Route the latency-sensitive flow directly, inspect in the same region, or move the endpoint closer to the caller.",
+      "why": [
+        "Each detour adds two extra network legs and an appliance's processing time to every round trip",
+        "A hairpin through on-premises also depends on circuit bandwidth and gateway throughput"
+      ],
+      "tradeoffs": [
+        "Bypassing central inspection is a security decision that needs agreement",
+        "Regional firewalls or more route exceptions cost money and add operational work"
+      ],
+      "watch": [
+        "Forced tunneling of internet-bound traffic to on-premises is a common hidden cause",
+        "Check for asymmetric routing after any route change",
+        "ExpressRoute FastPath sends data plane traffic past the virtual network gateway, but has its own SKU requirements and limits",
+        "TLS inspection and intrusion prevention reduce firewall throughput. Check the published figures for the SKU"
+      ],
+      "alternatives": [
+        { "name": "Private endpoint in the caller's virtual network", "when": "The detour exists only to reach a platform service privately." },
+        { "name": "Front Door for internet users", "when": "Remote users are being sent through the corporate network to reach a public application." }
+      ],
+      "links": [
+        { "text": "About ExpressRoute FastPath", "url": "https://learn.microsoft.com/en-us/azure/expressroute/about-fastpath" },
+        { "text": "Azure Firewall performance", "url": "https://learn.microsoft.com/en-us/azure/firewall/firewall-performance" }
+      ],
+      "guide": "network-security"
+    },
+    "r_database_tuning": {
+      "type": "result",
+      "title": "Tune queries, indexes and what is fetched",
+      "summary": "Fix the queries before the tier: add or correct indexes, select only the columns and rows needed, page results, and move heavy processing out of the database.",
+      "why": [
+        "A missing index or a wide select is the most common cause of slow database calls",
+        "Tuning costs nothing to run, while scaling up costs every hour"
+      ],
+      "tradeoffs": [
+        "Each index slows writes and uses storage",
+        "Moving logic out of the database can increase chattiness if done carelessly"
+      ],
+      "watch": [
+        "Extraneous Fetching: filtering or aggregating in application code after pulling whole tables",
+        "Busy Database: business logic, formatting or reporting running in stored procedures on the transactional server",
+        "On Cosmos DB, cross-partition queries and large items drive request unit cost. Check the request charge per query",
+        "Automatic tuning and index recommendations exist on Azure SQL. Review them rather than ignoring them"
+      ],
+      "alternatives": [
+        { "name": "Read replica or materialized view", "when": "The queries are reporting queries that should not run on the transactional primary at all." }
+      ],
+      "links": [
+        { "text": "Extraneous Fetching antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/extraneous-fetching/" },
+        { "text": "Busy Database antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/busy-database/" },
+        { "text": "Architecture strategies for optimizing data performance", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/optimize-data-performance" }
+      ],
+      "guide": "antipatterns"
+    },
+    "r_data_scale": {
+      "type": "result",
+      "title": "Scale or partition the data tier",
+      "summary": "Queries are sound but the store is at its limits. Offload reads to replicas or a cache, scale the tier, fix a hot partition, or split data that does not belong in one store.",
+      "why": [
+        "Resource limits such as CPU, I/O, log rate, connections or request units are being hit with reasonable queries",
+        "One store serving unrelated workloads makes them contend"
+      ],
+      "tradeoffs": [
+        "Replicas and higher tiers cost more every hour",
+        "Partitioning changes the data model and the queries"
+      ],
+      "watch": [
+        "Check connection counts. Exhausted connections look like a slow database. Use pooling, such as PgBouncer on PostgreSQL",
+        "On Cosmos DB a hot partition throttles while total throughput looks sufficient",
+        "Monolithic Persistence: logs, sessions and telemetry in the business database belong elsewhere",
+        "Scaling an Azure SQL tier drops connections briefly. Clients need retry logic"
+      ],
+      "alternatives": [
+        { "name": "Caching", "when": "The same reads repeat. See the caching tree." }
+      ],
+      "links": [
+        { "text": "Monolithic Persistence antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/monolithic-persistence/" },
+        { "text": "Architecture strategies for optimizing scaling and partitioning", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/scale-partition" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sync_io_pool": {
+      "type": "result",
+      "title": "Thread, connection or port exhaustion",
+      "summary": "The instance has spare CPU but has run out of threads, sockets or outbound ports. Make I/O asynchronous, reuse clients and connection pools, and give outbound traffic enough source ports with a NAT gateway.",
+      "why": [
+        "Blocking calls hold a thread for the whole wait, so the pool empties under concurrency",
+        "Creating a client or connection per request exhausts sockets and source network address translation ports",
+        "The symptom appears only under load because it is a concurrency limit"
+      ],
+      "tradeoffs": [
+        "Converting to asynchronous code touches the whole call chain",
+        "A NAT gateway adds an hourly fee and a per-GB charge"
+      ],
+      "watch": [
+        "Synchronous I/O: blocking calls on request threads",
+        "Improper Instantiation: a new HTTP client, database client or Redis connection per request",
+        "Database connection limits scale with tier. A scaled-out application can exceed them",
+        "Private endpoints or service endpoints to Azure services avoid outbound port use for those calls"
+      ],
+      "alternatives": [
+        { "name": "Scale out", "when": "Only as a stopgap. More instances raise the ceiling but keep the defect." }
+      ],
+      "links": [
+        { "text": "Synchronous I/O antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/synchronous-io/" },
+        { "text": "Improper Instantiation antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/improper-instantiation/" },
+        { "text": "Source Network Address Translation for outbound connections", "url": "https://learn.microsoft.com/en-us/azure/load-balancer/load-balancer-outbound-connections" }
+      ],
+      "guide": "antipatterns"
+    },
+    "r_busy_front_end": {
+      "type": "result",
+      "title": "Busy Front End: move background work off the request tier",
+      "summary": "Resource-heavy background work is running on the instances that serve users. Move it to a separate worker behind a queue so that it scales, and fails, on its own.",
+      "why": [
+        "Background threads compete with requests for CPU, memory and I/O",
+        "Request latency rises whenever the background work is busy"
+      ],
+      "tradeoffs": [
+        "A queue and a worker tier are more components to run and monitor",
+        "The work becomes asynchronous, so users need status feedback"
+      ],
+      "watch": [
+        "Scale the worker on queue length with a maximum that the downstream store can take",
+        "Make the work idempotent. Messages are delivered at least once",
+        "Scheduled jobs, report generation and file processing are the usual offenders"
+      ],
+      "alternatives": [
+        { "name": "Run the work off-peak", "when": "It is a batch job that does not need to run during business hours." }
+      ],
+      "links": [
+        { "text": "Busy Front End antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/busy-front-end/" },
+        { "text": "Best practices for background jobs", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/background-jobs" }
+      ],
+      "guide": "antipatterns"
+    },
+    "r_scale_out": {
+      "type": "result",
+      "title": "Add capacity that arrives in time",
+      "summary": "The tier is short of CPU or memory at peak. Enable or retune autoscale, raise the maximum, scale on a leading metric, and keep warm capacity if instances start slowly. Use the scaling tree for the mechanism.",
+      "why": [
+        "Demand exceeds supply at peak and nothing adds instances, or they arrive too late",
+        "Rules that wait for sustained high CPU react after users are already affected"
+      ],
+      "tradeoffs": [
+        "More instances and warm capacity cost more",
+        "Scaling out a stateful or sticky tier does not spread load evenly"
+      ],
+      "watch": [
+        "Confirm the application is stateless enough to scale out",
+        "Check subscription quota and the plan or SKU instance limit before relying on a higher maximum",
+        "Profile first if CPU per request has grown between releases. That is a regression, not a capacity problem",
+        "Set an upper limit so that a fault cannot scale without bound"
+      ],
+      "alternatives": [
+        { "name": "Scale up", "when": "The tier cannot scale out yet, or instances are too small to run the runtime comfortably." }
+      ],
+      "links": [
+        { "text": "Autoscaling guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/auto-scaling" }
+      ],
+      "guide": "performance"
+    },
+    "r_burstable_credits": {
+      "type": "result",
+      "title": "Burstable SKU has run out of credits",
+      "summary": "B-series VMs and burstable database tiers bank CPU credits while idle and spend them under load. When credits run out, the instance is throttled to its base performance. Move sustained workloads to a general purpose size.",
+      "why": [
+        "Performance is fine after quiet periods and collapses under sustained load",
+        "The credit balance metric drops to zero at the time of the slowdown"
+      ],
+      "tradeoffs": [
+        "General purpose sizes cost more per hour than burstable ones",
+        "A resize restarts the VM or briefly disconnects the database"
+      ],
+      "watch": [
+        "Check the remaining credits metric before blaming the application",
+        "Burstable tiers suit dev, test and low-duty-cycle services, not production systems with steady load",
+        "B-series sizes cannot be used as Spot VMs"
+      ],
+      "alternatives": [
+        { "name": "Stay burstable with a larger size", "when": "Load is truly bursty and a bigger credit bank covers the bursts." }
+      ],
+      "links": [
+        { "text": "B-series CPU credit model", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/b-series-cpu-credit-model" }
+      ],
+      "guide": "compute"
+    },
+    "r_global_acceleration": {
+      "type": "result",
+      "title": "Bring the application closer to distant users",
+      "summary": "Put Azure Front Door in front to terminate connections near the user and cache what can be cached. If latency is still too high, deploy to regions near the user populations.",
+      "why": [
+        "Round-trip time to a distant region is paid several times per request for connection setup alone",
+        "Front Door ends the client connection at a nearby edge location and reuses warm connections to the origin",
+        "Edge caching removes the trip for static and public content"
+      ],
+      "tradeoffs": [
+        "Front Door adds base, request and data transfer charges",
+        "Multi-region deployment brings data replication and consistency work",
+        "Edge caching can serve stale content"
+      ],
+      "watch": [
+        "Measure from the user locations with availability tests before and after",
+        "Use the published round-trip latency statistics between regions to choose where to deploy",
+        "Dynamic, per-user responses gain from connection handling but not from caching",
+        "Data residency rules may restrict where a region or cache can be"
+      ],
+      "alternatives": [
+        { "name": "Reduce round trips", "when": "The page makes many sequential calls. Fewer, larger calls help every user." }
+      ],
+      "links": [
+        { "text": "Traffic acceleration in Azure Front Door", "url": "https://learn.microsoft.com/en-us/azure/frontdoor/front-door-traffic-acceleration" },
+        { "text": "Azure network round-trip latency statistics", "url": "https://learn.microsoft.com/en-us/azure/networking/azure-network-latency" }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_noisy_neighbor": {
+      "type": "result",
+      "title": "Noisy Neighbor: isolate or limit the heavy tenant",
+      "summary": "One tenant or workload is using a shared resource and degrading the others. Apply per-tenant limits and quotas, and move heavy tenants to their own capacity.",
+      "why": [
+        "Slowdowns line up with another tenant's activity, not with total load",
+        "Shared pools, plans, clusters and databases give no isolation unless limits are set"
+      ],
+      "tradeoffs": [
+        "Isolation lowers density and raises cost per tenant",
+        "Rate limits turn a slow experience into explicit rejections for the heavy tenant"
+      ],
+      "watch": [
+        "Tag telemetry with tenant identity, or you cannot see who is noisy",
+        "Per-database limits in elastic pools, Kubernetes requests and limits, and API Management rate limits by key are the usual controls",
+        "On platform services the neighbor can be another customer. Dedicated or isolated tiers remove that"
+      ],
+      "alternatives": [
+        { "name": "Deployment stamps", "when": "Tenants should be grouped into separately scaled units." }
+      ],
+      "links": [
+        { "text": "Noisy Neighbor antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/noisy-neighbor/noisy-neighbor" }
+      ],
+      "guide": "antipatterns"
+    },
+    "r_cold_start": {
+      "type": "result",
+      "title": "Cold start, warm-up or auto-resume",
+      "summary": "The first request pays to start something: a serverless instance scaled to zero, an application that has just been deployed or scaled out, or a paused database. Keep a warm minimum or make start-up faster.",
+      "why": [
+        "Only the first request after idle, deployment or scale-out is slow",
+        "Later requests reuse the running instance and its warmed caches and connections"
+      ],
+      "tradeoffs": [
+        "Warm instances are billed while idle",
+        "Disabling auto-pause on a serverless database gives up its main saving"
+      ],
+      "watch": [
+        "Functions: use always-ready instances on Flex Consumption or the Premium plan, which keeps at least one instance running",
+        "Container Apps: set minimum replicas to one or more, keep images small and use a registry near the environment",
+        "App Service: warm up in a staging slot before swapping, and use health checks so that new instances take traffic only when ready",
+        "Azure SQL serverless takes around a minute to resume from auto-pause. Add retry logic or turn auto-pause off for user-facing databases"
+      ],
+      "alternatives": [
+        { "name": "Accept the cold start", "when": "The path is a background or rarely used one and the saving matters more." }
+      ],
+      "links": [
+        { "text": "Reducing cold-start time on Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/cold-start" },
+        { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" },
+        { "text": "Set up staging environments in Azure App Service", "url": "https://learn.microsoft.com/en-us/azure/app-service/deploy-staging-slots" }
+      ],
+      "guide": "performance"
+    },
+    "r_retry_storm": {
+      "type": "result",
+      "title": "Retry Storm: back off and break the circuit",
+      "summary": "Clients are retrying a struggling dependency hard enough to keep it down. Use exponential back-off with jitter, cap retries, honor retry-after headers and add a circuit breaker.",
+      "why": [
+        "Timeouts multiply during an incident rather than staying flat",
+        "Retries at several layers multiply each other"
+      ],
+      "tradeoffs": [
+        "Failing fast returns errors to users sooner, which must be handled gracefully",
+        "A circuit breaker needs tuning and a fallback"
+      ],
+      "watch": [
+        "Retry at one layer only. SDK defaults plus application retries plus gateway retries compound",
+        "Set timeouts shorter than the caller's timeout, or work continues after the caller has given up",
+        "Only retry operations that are safe to repeat"
+      ],
+      "alternatives": [
+        { "name": "Queue the work", "when": "The operation does not need an immediate answer." }
+      ],
+      "links": [
+        { "text": "Retry Storm antipattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/retry-storm/" }
+      ],
+      "guide": "antipatterns"
+    },
+    "r_throttling": {
+      "type": "result",
+      "title": "Throttling: stay under the limit or raise it",
+      "summary": "A service is rejecting requests because a rate or quota is exceeded. Find which limit, smooth the request rate, cache what is asked for repeatedly, and raise the limit or tier only when the demand is legitimate.",
+      "why": [
+        "A 429 response is the service protecting itself, not a fault",
+        "Bursts, hot keys and polling loops hit limits long before average load does"
+      ],
+      "tradeoffs": [
+        "Queuing and rate limiting add latency for the requests that wait",
+        "Higher limits, tiers or provisioned capacity cost more"
+      ],
+      "watch": [
+        "Cosmos DB: a few percent of 429s with good latency is healthy. A hot partition or an under-provisioned container is not",
+        "Foundry Models: tokens-per-minute quota is the limit. Use a gateway with token limits, spillover to a standard deployment, or provisioned throughput for consistent latency",
+        "Key Vault, Azure Resource Manager and storage have published limits. Cache secrets and configuration rather than reading them per request",
+        "Always honor the retry-after header"
+      ],
+      "alternatives": [
+        { "name": "Spread load across accounts or deployments", "when": "The limit is per account, per region or per deployment and cannot be raised." }
+      ],
+      "links": [
+        { "text": "Throttling pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling" },
+        { "text": "Diagnose and troubleshoot Azure Cosmos DB request rate too large exceptions", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/troubleshoot-request-rate-too-large" },
+        { "text": "Azure OpenAI in Microsoft Foundry Models performance and latency", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/latency" }
+      ],
+      "guide": "performance"
+    }
+  },
+  "sources": [
+    { "text": "Performance antipatterns for cloud applications", "url": "https://learn.microsoft.com/en-us/azure/architecture/antipatterns/" },
+    { "text": "Design review checklist for Performance Efficiency", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/checklist" },
+    { "text": "What is Azure Load Testing?", "url": "https://learn.microsoft.com/en-us/azure/app-testing/load-testing/overview-what-is-azure-load-testing" }
+  ]
+}

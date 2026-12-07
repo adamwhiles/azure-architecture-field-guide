@@ -1,0 +1,533 @@
+{
+  "id": "messaging-selection",
+  "title": "Choose a messaging or eventing service",
+  "category": "architecture",
+  "summary": "Pick between Service Bus, Event Grid, Event Hubs, Queue Storage, IoT Hub, SignalR Service and Web PubSub, including the tier.",
+  "intro": "Use this tree for one message flow at a time. Before starting, decide whether the message is a command, a discrete event or part of a stream, and know the largest message size, the ordering scope and whether consumers must use private endpoints. Most systems end up with more than one service.",
+  "assumptions": [
+    "Every service here delivers at least once, so consumers are idempotent.",
+    "Limits and tier features are those documented on Microsoft Learn in late 2026. Check the linked pages for current values.",
+    "Payloads larger than the service limit use the Claim Check pattern unless stated otherwise."
+  ],
+  "start": "q_shape",
+  "nodes": {
+    "q_shape": {
+      "type": "question",
+      "text": "What kind of message flow is this?",
+      "help": "A command asks a consumer to do something and must not be lost. A discrete event announces a fact to whoever is interested. A stream is a high-volume, time-ordered series read together or replayed.",
+      "options": [
+        { "label": "Command or work item", "next": "q_cmd_features" },
+        { "label": "Discrete event notification", "next": "q_event_source" },
+        { "label": "Event stream or telemetry", "next": "q_stream_kafka" },
+        { "label": "Messaging with devices (IoT)", "next": "q_iot" },
+        { "label": "Live push to browsers or apps", "next": "q_realtime" }
+      ]
+    },
+    "q_cmd_features": {
+      "type": "question",
+      "text": "Does the flow need ordered processing, transactions, duplicate detection, publish-subscribe or automatic dead-lettering?",
+      "help": "Any one of these means you need a message broker. If the answer is no to all, a simple storage queue may be enough.",
+      "options": [
+        { "label": "Yes, at least one", "next": "q_sb_premium" },
+        { "label": "No, a plain queue will do", "next": "q_simple_queue" }
+      ]
+    },
+    "q_simple_queue": {
+      "type": "question",
+      "text": "Are messages under 64 KiB, and is lowest cost or a backlog larger than 80 GB more important than broker features?",
+      "help": "Queue Storage has no dead-letter queue, no ordering and no long polling over AMQP. Service Bus entities are capped at 80 GB.",
+      "options": [
+        { "label": "Yes", "next": "r_storage_queue" },
+        { "label": "No, I want a broker", "next": "q_sb_premium" }
+      ]
+    },
+    "q_sb_premium": {
+      "type": "question",
+      "text": "Do you need private endpoints, messages over 256 KB, predictable latency, customer-managed keys or cross-region replication?",
+      "help": "All of these are Premium-only features of Service Bus. A deny-public-access policy in the landing zone has the same effect as requiring private endpoints.",
+      "options": [
+        { "label": "Yes, at least one", "next": "r_sb_premium" },
+        { "label": "No", "next": "q_sb_fanout" }
+      ]
+    },
+    "q_sb_fanout": {
+      "type": "question",
+      "text": "Is each message handled by one logical consumer, or do several independent subscribers each need their own copy?",
+      "help": "Several instances of the same worker are still one logical consumer (competing consumers).",
+      "options": [
+        { "label": "One logical consumer", "next": "r_sb_standard_queue" },
+        { "label": "Several subscribers", "next": "r_sb_standard_topic" }
+      ]
+    },
+    "q_event_source": {
+      "type": "question",
+      "text": "Who publishes the events, and how will subscribers receive them?",
+      "help": "Events raised by Azure services and partner SaaS products are only available through Event Grid system and partner topics. Push delivery cannot reach a private endpoint.",
+      "options": [
+        { "label": "Azure services or SaaS partners", "next": "r_eg_basic" },
+        { "label": "My apps, pushed to handlers", "next": "q_event_guarantee" },
+        { "label": "My apps, consumers pull or are private", "next": "q_event_pull" }
+      ]
+    },
+    "q_event_guarantee": {
+      "type": "question",
+      "text": "Must every subscriber process every event, in order or exactly once, or can subscribers be offline for more than a day?",
+      "help": "Event Grid push retries for up to 24 hours and does not guarantee order. If a missed event breaks a business process, it is really a command.",
+      "options": [
+        { "label": "Yes", "next": "q_sb_premium" },
+        { "label": "No, best-effort push is fine", "next": "r_eg_basic" }
+      ]
+    },
+    "q_event_pull": {
+      "type": "question",
+      "text": "Do the pulling consumers need sessions, transactions, duplicate detection or more than 7 days of retention?",
+      "help": "Event Grid namespace topics give queue-like pull delivery over HTTP with Private Link, but not the enterprise messaging features of Service Bus.",
+      "options": [
+        { "label": "Yes", "next": "q_sb_premium" },
+        { "label": "No", "next": "r_eg_namespace_pull" }
+      ]
+    },
+    "q_stream_kafka": {
+      "type": "question",
+      "text": "Does the workload depend on the wider Kafka platform beyond producing and consuming with Kafka clients?",
+      "help": "Examples: Kafka Streams or Kafka transactions in production, ksqlDB, broker plugins, tiered storage or retention beyond 90 days. Most applications only produce and consume.",
+      "options": [
+        { "label": "Yes, full Kafka platform", "next": "r_kafka_platform" },
+        { "label": "No, or not using Kafka", "next": "q_eh_tier" }
+      ]
+    },
+    "q_eh_tier": {
+      "type": "question",
+      "text": "Do you need retention over 7 days, more than 32 partitions or 20 consumer groups, customer-managed keys or geo-replication of event data?",
+      "help": "These exceed the Event Hubs Standard tier. Standard still gives the Kafka endpoint, Private Link, Capture and schema registry.",
+      "options": [
+        { "label": "No", "next": "r_eh_standard" },
+        { "label": "Yes, at least one", "next": "q_eh_dedicated" }
+      ]
+    },
+    "q_eh_dedicated": {
+      "type": "question",
+      "text": "Do you need events larger than 1 MB, a single-tenant cluster, or sustained throughput beyond one Premium namespace?",
+      "help": "Dedicated clusters accept events up to 20 MB and are billed per capacity unit. Premium scales to 16 processing units per namespace.",
+      "options": [
+        { "label": "Yes", "next": "r_eh_dedicated" },
+        { "label": "No", "next": "r_eh_premium" }
+      ]
+    },
+    "q_iot": {
+      "type": "question",
+      "text": "What do the devices need from the cloud endpoint?",
+      "help": "IoT Hub manages devices but is not a full MQTT broker. For solutions that run on site at the edge, look at Azure IoT Operations and bridge it to these cloud services.",
+      "options": [
+        { "label": "Identity, twins, commands, provisioning", "next": "r_iot_hub" },
+        { "label": "MQTT broker with custom topics", "next": "r_eg_mqtt" },
+        { "label": "Telemetry ingest only, no management", "next": "q_eh_tier" }
+      ]
+    },
+    "q_realtime": {
+      "type": "question",
+      "text": "Is the application built on the SignalR library?",
+      "help": "Both services hold client connections for you. Neither stores messages for disconnected clients. For mobile push through platform notification services, use Azure Notification Hubs instead.",
+      "options": [
+        { "label": "Yes, SignalR", "next": "r_signalr" },
+        { "label": "No, WebSocket or Socket.IO", "next": "r_web_pubsub" }
+      ]
+    },
+    "r_storage_queue": {
+      "type": "result",
+      "title": "Azure Queue Storage",
+      "summary": "Use a storage queue for simple, low-cost work items where order does not matter and the consumer handles its own poison messages.",
+      "why": [
+        "No broker features are required and messages fit in 64 KiB",
+        "Capacity is bounded by the storage account, not by a small entity quota",
+        "Billing is per transaction and stored data, with no base capacity charge"
+      ],
+      "tradeoffs": [
+        "No dead-letter queue, ordering, sessions, transactions or duplicate detection",
+        "Consumers poll, and empty polls are billable"
+      ],
+      "watch": [
+        "Check the dequeue count and move failing messages to a poison queue you manage",
+        "Visibility timeout defaults to 30 seconds. Set it to cover processing time",
+        "Use Microsoft Entra ID and a private endpoint on the storage account if the landing zone requires it"
+      ],
+      "alternatives": [
+        { "name": "Azure Service Bus Standard queue", "when": "You later need a dead-letter queue, ordering, duplicate detection or long polling." }
+      ],
+      "links": [
+        { "text": "Introduction to Azure Queue Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/queues/storage-queues-introduction" },
+        { "text": "Storage queues and Service Bus queues compared", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-azure-and-service-bus-queues-compared-contrasted" }
+      ],
+      "guide": "messaging"
+    },
+    "r_sb_premium": {
+      "type": "result",
+      "title": "Azure Service Bus Premium (queue or topic)",
+      "summary": "Use a Premium namespace. Create a queue when one logical consumer handles each message, or a topic with subscriptions when several subscribers each need a copy.",
+      "why": [
+        "Private endpoints, messages above 256 KB, customer-managed keys and Geo-Replication are Premium only",
+        "Dedicated messaging units give predictable throughput and latency",
+        "All broker features are available: sessions, transactions, duplicate detection, scheduling and dead-lettering"
+      ],
+      "tradeoffs": [
+        "Fixed hourly cost per messaging unit, even when idle",
+        "Geo-Replication adds the cost of a replica namespace and replication traffic"
+      ],
+      "watch": [
+        "Start with one or two messaging units and scale on CPU and memory metrics",
+        "Large messages need AMQP, cannot be batched and are not yet supported with Geo-Replication",
+        "Promotion to the secondary region is never automatic. Write and rehearse the runbook",
+        "Namespace partitioning is chosen at creation and cannot be changed"
+      ],
+      "alternatives": [
+        { "name": "Azure Service Bus Standard", "when": "None of the Premium-only features is required and variable latency is acceptable." },
+        { "name": "Claim Check pattern on Standard", "when": "Message size is the only reason for Premium and public endpoints are acceptable." }
+      ],
+      "links": [
+        { "text": "Service Bus Premium messaging", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-premium-messaging" },
+        { "text": "Service Bus Geo-Replication", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-geo-replication" }
+      ],
+      "guide": "messaging"
+    },
+    "r_sb_standard_queue": {
+      "type": "result",
+      "title": "Azure Service Bus Standard queue",
+      "summary": "Use a queue in a Standard namespace for commands processed by one logical consumer, with sessions where order matters.",
+      "why": [
+        "Standard adds sessions, transactions, duplicate detection and autoforwarding that Basic lacks",
+        "Pay-per-operation pricing suits low and variable volume",
+        "Zone redundancy is automatic on every tier"
+      ],
+      "tradeoffs": [
+        "Shared capacity: throughput is throttled and latency varies",
+        "No private endpoints, 256 KB message limit and no built-in cross-region replication"
+      ],
+      "watch": [
+        "Monitor and drain the dead-letter queue. It is never cleaned automatically",
+        "Lock duration is at most 5 minutes. Renew locks for long work",
+        "Set a stable message ID if you rely on duplicate detection"
+      ],
+      "alternatives": [
+        { "name": "Azure Service Bus Premium", "when": "A policy requires private endpoints or the workload needs predictable performance." },
+        { "name": "Azure Service Bus Basic", "when": "Development or trivial queues only: no topics, sessions, transactions or duplicate detection." }
+      ],
+      "links": [
+        { "text": "Service Bus quotas", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-quotas" },
+        { "text": "Service Bus dead-letter queues", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/service-bus-dead-letter-queues" }
+      ],
+      "guide": "messaging"
+    },
+    "r_sb_standard_topic": {
+      "type": "result",
+      "title": "Azure Service Bus Standard topic with subscriptions",
+      "summary": "Use a topic with one subscription per subscriber. Each subscriber gets a durable copy it pulls and settles at its own pace.",
+      "why": [
+        "Subscribers can be offline and still receive every message",
+        "Each subscription has its own filters, sessions and dead-letter queue",
+        "Topics need Standard or Premium. Basic supports queues only"
+      ],
+      "tradeoffs": [
+        "The publisher's topic becomes a shared contract. Keep filter logic simple",
+        "Shared capacity and no private endpoints on Standard"
+      ],
+      "watch": [
+        "A subscription that nobody reads fills up and counts against the topic size",
+        "Up to 2,000 subscriptions per topic",
+        "Filter evaluation consumes throughput on the Standard tier"
+      ],
+      "alternatives": [
+        { "name": "Azure Event Grid custom topic", "when": "Subscribers are serverless handlers and an occasional missed event is acceptable." },
+        { "name": "Azure Service Bus Premium", "when": "Subscribers sit behind private endpoints or need predictable throughput." }
+      ],
+      "links": [
+        { "text": "Compare Azure messaging services", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/compare-messaging-services" }
+      ],
+      "guide": "messaging"
+    },
+    "r_eg_basic": {
+      "type": "result",
+      "title": "Azure Event Grid Basic (system, custom or partner topic, push delivery)",
+      "summary": "Use Event Grid push delivery. Subscribe to a system topic for Azure service events, or publish your own events to a custom topic or domain.",
+      "why": [
+        "It is the only source for events raised by Azure services and partners",
+        "Push delivery to Functions, webhooks, Logic Apps, Service Bus, Event Hubs and Storage queues needs no capacity planning",
+        "Per-operation pricing suits sporadic events"
+      ],
+      "tradeoffs": [
+        "Events are dropped after the retry window unless dead-lettering is configured",
+        "No ordering, sessions, transactions or duplicate detection"
+      ],
+      "watch": [
+        "Enable dead-lettering to Blob Storage and monitor the container",
+        "Push cannot reach private endpoints. Deliver to Service Bus or Event Hubs with managed identity for private consumers",
+        "System topics do not support private endpoints",
+        "Use the CloudEvents schema for new work"
+      ],
+      "alternatives": [
+        { "name": "Event Grid to Service Bus queue", "when": "The reaction to an event must be reliable. Route the event into a queue and process from there." },
+        { "name": "Azure Service Bus topic", "when": "Every subscriber must receive every message." }
+      ],
+      "links": [
+        { "text": "Choose the right Event Grid tier", "url": "https://learn.microsoft.com/en-us/azure/event-grid/choose-right-tier" },
+        { "text": "Event Grid delivery and retry", "url": "https://learn.microsoft.com/en-us/azure/event-grid/delivery-and-retry" }
+      ],
+      "guide": "messaging"
+    },
+    "r_eg_namespace_pull": {
+      "type": "result",
+      "title": "Azure Event Grid Standard namespace topic with pull delivery",
+      "summary": "Use a namespace topic with queue-style event subscriptions that consumers pull over HTTP, privately if needed.",
+      "why": [
+        "Consumers do not need to expose an endpoint and can connect through Private Link",
+        "Events are retained for up to 7 days, so consumers can process on their own schedule",
+        "CloudEvents over HTTP keeps publishers and consumers portable"
+      ],
+      "tradeoffs": [
+        "Capacity is provisioned in throughput units, billed hourly",
+        "No sessions, transactions or duplicate detection",
+        "Events from Azure services and partners are not available on namespaces"
+      ],
+      "watch": [
+        "Namespace push delivery supports only webhooks and Event Hubs",
+        "Cross-region recovery is not supported for namespaces. Plan a second namespace if needed",
+        "Dead-letter destination is Blob Storage"
+      ],
+      "alternatives": [
+        { "name": "Azure Service Bus Premium", "when": "You need enterprise messaging features with private endpoints." }
+      ],
+      "links": [
+        { "text": "Event Grid pull delivery overview", "url": "https://learn.microsoft.com/en-us/azure/event-grid/pull-delivery-overview" },
+        { "text": "Choose the right Event Grid tier", "url": "https://learn.microsoft.com/en-us/azure/event-grid/choose-right-tier" }
+      ],
+      "guide": "messaging"
+    },
+    "r_kafka_platform": {
+      "type": "result",
+      "title": "Managed Kafka: Confluent Cloud on Azure, or Kafka on AKS",
+      "summary": "Use Apache Kafka and Apache Flink on Confluent Cloud through Azure Native Integrations for a managed platform. Run Kafka on AKS with Strimzi only if you need full control.",
+      "why": [
+        "The workload depends on Kafka platform features that the Event Hubs Kafka endpoint does not offer or offers only in preview",
+        "Confluent Cloud is provisioned from the Azure portal with Microsoft Entra single sign-on and Azure billing"
+      ],
+      "tradeoffs": [
+        "A third party operates the data plane, or your team operates brokers",
+        "Azure-native identity, private networking and monitoring integration vary by option"
+      ],
+      "watch": [
+        "Confirm data residency, private connectivity and support boundaries with the provider",
+        "Open-source Kafka on AKS is outside the AKS support scope",
+        "List the Kafka APIs the application really uses before committing. Many only produce and consume"
+      ],
+      "alternatives": [
+        { "name": "Azure Event Hubs Premium", "when": "Kafka Streams or transactions in preview are acceptable, or the dependency turns out to be produce and consume only." },
+        { "name": "Kafka on Azure HDInsight", "when": "An existing HDInsight estate must be kept running." }
+      ],
+      "links": [
+        { "text": "Apache Kafka and Apache Flink on Confluent Cloud", "url": "https://learn.microsoft.com/en-us/azure/partner-solutions/apache-kafka-confluent-cloud/overview" },
+        { "text": "Kafka on AKS overview", "url": "https://learn.microsoft.com/en-us/azure/aks/kafka-overview" }
+      ],
+      "guide": "messaging"
+    },
+    "r_eh_standard": {
+      "type": "result",
+      "title": "Azure Event Hubs Standard",
+      "summary": "Use a Standard namespace for streams with up to 7 days of retention, sized in throughput units.",
+      "why": [
+        "Partitioned log with replay and up to 20 consumer groups per event hub",
+        "Kafka endpoint, Private Link, Capture and schema registry are available on Standard",
+        "Lowest-cost tier that is suitable for production streams"
+      ],
+      "tradeoffs": [
+        "Partition count is fixed after creation, with a maximum of 32 per event hub",
+        "Shared capacity, and geo-disaster recovery replicates metadata only"
+      ],
+      "watch": [
+        "Choose the partition count for peak consumer parallelism, not current load",
+        "Auto-inflate scales throughput units up but never down",
+        "Capture is charged separately on Standard",
+        "There is no dead-letter queue. Consumers must park bad events and checkpoint past them"
+      ],
+      "alternatives": [
+        { "name": "Azure Event Hubs Premium", "when": "You need longer retention, data geo-replication or more consistent latency." },
+        { "name": "Azure Service Bus", "when": "Each message needs individual settlement and dead-lettering." }
+      ],
+      "links": [
+        { "text": "Compare Event Hubs tiers", "url": "https://learn.microsoft.com/en-us/azure/event-hubs/compare-tiers" },
+        { "text": "Event Hubs for Apache Kafka", "url": "https://learn.microsoft.com/en-us/azure/event-hubs/azure-event-hubs-apache-kafka-overview" }
+      ],
+      "guide": "messaging"
+    },
+    "r_eh_premium": {
+      "type": "result",
+      "title": "Azure Event Hubs Premium",
+      "summary": "Use a Premium namespace sized in processing units for longer retention, isolation and replicated event data.",
+      "why": [
+        "Up to 90 days of retention, 100 partitions and 100 consumer groups per event hub",
+        "Geo-replication copies metadata, event data and consumer offsets to a second region",
+        "Customer-managed keys, dynamic partition scale-out and Capture are included"
+      ],
+      "tradeoffs": [
+        "Higher fixed cost than Standard",
+        "Geo-replication needs a second Premium namespace and customer-initiated promotion"
+      ],
+      "watch": [
+        "Kafka Streams and Kafka transactions are in public preview",
+        "Synchronous replication ties write latency and availability to both regions",
+        "Maximum event size is still 1 MB"
+      ],
+      "alternatives": [
+        { "name": "Azure Event Hubs Dedicated", "when": "You need events up to 20 MB, a single-tenant cluster or higher sustained throughput." },
+        { "name": "Azure Event Hubs Standard", "when": "Seven days of retention and metadata-only disaster recovery are enough." }
+      ],
+      "links": [
+        { "text": "Compare Event Hubs tiers", "url": "https://learn.microsoft.com/en-us/azure/event-hubs/compare-tiers" },
+        { "text": "Event Hubs geo-replication", "url": "https://learn.microsoft.com/en-us/azure/event-hubs/geo-replication" }
+      ],
+      "guide": "messaging"
+    },
+    "r_eh_dedicated": {
+      "type": "result",
+      "title": "Azure Event Hubs Dedicated",
+      "summary": "Use a Dedicated cluster for the largest streams, single-tenant isolation or events larger than 1 MB.",
+      "why": [
+        "Single-tenant cluster with events up to 20 MB and up to 1,024 partitions per event hub",
+        "Self-serve scaling in capacity units for sustained high throughput",
+        "Geo-replication, customer-managed keys and Capture are included"
+      ],
+      "tradeoffs": [
+        "Highest fixed cost, with a minimum billing period per cluster",
+        "Capacity planning is your responsibility"
+      ],
+      "watch": [
+        "Availability zones need at least three capacity units",
+        "One cluster hosts many namespaces. Use that to share cost across workloads",
+        "Confirm that large events are really needed. The Claim Check pattern is usually cheaper"
+      ],
+      "alternatives": [
+        { "name": "Azure Event Hubs Premium", "when": "Throughput fits within 16 processing units and events are under 1 MB." }
+      ],
+      "links": [
+        { "text": "Event Hubs Dedicated overview", "url": "https://learn.microsoft.com/en-us/azure/event-hubs/event-hubs-dedicated-overview" }
+      ],
+      "guide": "messaging"
+    },
+    "r_iot_hub": {
+      "type": "result",
+      "title": "Azure IoT Hub Standard tier",
+      "summary": "Use IoT Hub Standard for device identity, telemetry, cloud-to-device commands, twins and provisioning. Route telemetry on to Event Hubs or Service Bus.",
+      "why": [
+        "Per-device identity and the Device Provisioning Service manage fleets at scale",
+        "Standard tier is required for cloud-to-device messaging, twins, direct methods and IoT Edge",
+        "Message routing sends telemetry to Event Hubs, Service Bus, Storage or Azure Cosmos DB"
+      ],
+      "tradeoffs": [
+        "Not a general MQTT broker: fixed topics and no device-to-device messaging",
+        "Single-region service. Failover to the paired region loses unread device-to-cloud messages"
+      ],
+      "watch": [
+        "Size units by messages per day. The tier cannot be downgraded",
+        "The Event Hubs-compatible endpoint name changes after failover. Consumers must rediscover it",
+        "Basic tier is one-way telemetry only"
+      ],
+      "alternatives": [
+        { "name": "Azure IoT Hub Basic tier", "when": "Devices only send telemetry and need no commands or twins." },
+        { "name": "Azure IoT Operations", "when": "Processing must run on site on Azure Arc-enabled Kubernetes with a local MQTT broker." }
+      ],
+      "links": [
+        { "text": "Choose an IoT Hub tier", "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-hub-scaling" },
+        { "text": "Reliability in Azure IoT Hub", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-iot-hub" }
+      ],
+      "guide": "messaging"
+    },
+    "r_eg_mqtt": {
+      "type": "result",
+      "title": "Azure Event Grid Standard namespace with MQTT broker",
+      "summary": "Use the Event Grid MQTT broker for publish-subscribe between devices and services over MQTT v3.1.1 or v5 with custom topics.",
+      "why": [
+        "Custom hierarchical topics with wildcards, device-to-device and broadcast messaging",
+        "Microsoft recommends it when a cloud-hosted MQTT broker is needed, because IoT Hub is not one",
+        "MQTT messages can be routed to Event Hubs or other handlers through Event Grid"
+      ],
+      "tradeoffs": [
+        "No device twins, direct methods or device management",
+        "Capacity is provisioned in throughput units"
+      ],
+      "watch": [
+        "Quality of service 0 and 1 only. QoS 2 is not supported",
+        "Maximum MQTT message size is 1 MB, and sessions are limited per throughput unit",
+        "Cross-region recovery is not supported for namespaces"
+      ],
+      "alternatives": [
+        { "name": "Azure IoT Hub Standard", "when": "You need device management, twins and provisioning more than broker flexibility." },
+        { "name": "Azure IoT Operations", "when": "The broker must run at the edge and survive long disconnections." }
+      ],
+      "links": [
+        { "text": "Event Grid MQTT broker overview", "url": "https://learn.microsoft.com/en-us/azure/event-grid/mqtt-overview" },
+        { "text": "IoT Hub and MQTT", "url": "https://learn.microsoft.com/en-us/azure/iot-hub/iot-mqtt-connect-to-iot-hub" }
+      ],
+      "guide": "messaging"
+    },
+    "r_signalr": {
+      "type": "result",
+      "title": "Azure SignalR Service",
+      "summary": "Use SignalR Service to host client connections for an application built on the SignalR library. Choose Premium for production resilience.",
+      "why": [
+        "Removes connection handling and scale-out backplane from your application servers",
+        "Works with existing SignalR hubs with a configuration change",
+        "Premium adds zone redundancy, autoscale and geo-replication"
+      ],
+      "tradeoffs": [
+        "Not a durable broker. Disconnected clients miss messages unless the app replays them",
+        "Tied to the SignalR protocol and client libraries"
+      ],
+      "watch": [
+        "Pick Default or Serverless mode deliberately. Avoid Classic mode",
+        "Zone redundancy is Premium only",
+        "Put Service Bus or Event Hubs behind it if the underlying events must not be lost"
+      ],
+      "alternatives": [
+        { "name": "Azure Web PubSub", "when": "Clients use native WebSocket or Socket.IO and no SignalR library." },
+        { "name": "Azure Notification Hubs", "when": "You need mobile push notifications through platform notification services." }
+      ],
+      "links": [
+        { "text": "Azure SignalR Service overview", "url": "https://learn.microsoft.com/en-us/azure/azure-signalr/signalr-overview" },
+        { "text": "Reliability in Azure SignalR Service", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-signalr" }
+      ],
+      "guide": "messaging"
+    },
+    "r_web_pubsub": {
+      "type": "result",
+      "title": "Azure Web PubSub",
+      "summary": "Use Web PubSub for real-time messaging over native WebSocket or Socket.IO from any language. Choose Premium for production resilience.",
+      "why": [
+        "Generic WebSocket publish-subscribe without a framework dependency",
+        "Scales to very large numbers of concurrent connections per resource",
+        "Premium adds zone redundancy, autoscale and geo-replication"
+      ],
+      "tradeoffs": [
+        "Not a durable broker. Disconnected clients miss messages unless the app replays them",
+        "You design the message protocol and reconnection logic"
+      ],
+      "watch": [
+        "It is not a replacement for SignalR Service if you already use SignalR",
+        "Its MQTT support was documented as preview with gaps. Use Event Grid for an MQTT broker",
+        "Put Service Bus or Event Hubs behind it if the underlying events must not be lost"
+      ],
+      "alternatives": [
+        { "name": "Azure SignalR Service", "when": "The application already uses the SignalR library." },
+        { "name": "Azure Notification Hubs", "when": "You need mobile push notifications through platform notification services." }
+      ],
+      "links": [
+        { "text": "Azure Web PubSub overview", "url": "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/overview" },
+        { "text": "Azure Web PubSub FAQ", "url": "https://learn.microsoft.com/en-us/azure/azure-web-pubsub/resource-faq" }
+      ],
+      "guide": "messaging"
+    }
+  },
+  "sources": [
+    { "text": "Asynchronous messaging options", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/messaging" },
+    { "text": "Compare Azure messaging services", "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/compare-messaging-services" },
+    { "text": "Compare Event Hubs tiers", "url": "https://learn.microsoft.com/en-us/azure/event-hubs/compare-tiers" },
+    { "text": "Choose the right Event Grid tier", "url": "https://learn.microsoft.com/en-us/azure/event-grid/choose-right-tier" }
+  ]
+}

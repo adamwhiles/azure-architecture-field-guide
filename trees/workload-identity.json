@@ -1,0 +1,382 @@
+{
+  "id": "workload-identity",
+  "title": "Choose how a workload authenticates",
+  "category": "security",
+  "summary": "Pick the credential type for code that calls Azure resources or other APIs: managed identity, federation, certificate or user delegation.",
+  "intro": "Use this tree for each component that calls something else. Start from where the code runs and what it calls. The goal is no stored secret: a managed identity first, a federated credential second, a certificate only when neither is possible.",
+  "assumptions": [
+    "The target is protected by Microsoft Entra ID unless the tree asks otherwise.",
+    "Each component gets its own identity. Deployment and runtime identities are separate.",
+    "Feature status (preview or generally available) should be confirmed on Microsoft Learn before committing."
+  ],
+  "start": "q_who",
+  "nodes": {
+    "q_who": {
+      "type": "question",
+      "text": "Whose permissions should apply to the call?",
+      "help": "If results must be limited to what the signed-in user may see, the user's identity has to reach the target. An application identity sees everything it has been granted.",
+      "options": [
+        { "label": "The application's own", "next": "q_where" },
+        { "label": "The signed-in user's", "next": "r_obo" },
+        { "label": "An AI agent, alone or for a user", "next": "r_agent_identity" }
+      ]
+    },
+    "q_where": {
+      "type": "question",
+      "text": "Where does the code run?",
+      "help": "The hosting platform decides which secretless options exist.",
+      "options": [
+        { "label": "Azure compute other than AKS", "next": "q_cross_tenant" },
+        { "label": "Azure Kubernetes Service", "next": "r_aks_workload_identity" },
+        { "label": "CI/CD pipeline", "next": "r_wif_cicd" },
+        { "label": "Outside Azure", "next": "q_non_azure" }
+      ]
+    },
+    "q_cross_tenant": {
+      "type": "question",
+      "text": "Does it call resources in a different Microsoft Entra tenant?",
+      "help": "Managed identities cannot be granted access in another tenant directly.",
+      "options": [
+        { "label": "Yes, another tenant", "next": "r_cross_tenant_fic" },
+        { "label": "No, same tenant", "next": "q_target_entra" }
+      ]
+    },
+    "q_target_entra": {
+      "type": "question",
+      "text": "Does the target accept Microsoft Entra tokens?",
+      "help": "Most Azure services do. Third-party APIs, some legacy database logins and on-premises systems may only accept a key or password.",
+      "options": [
+        { "label": "Yes", "next": "q_lifecycle" },
+        { "label": "No, it needs a key or password", "next": "r_secret_in_kv" }
+      ]
+    },
+    "q_lifecycle": {
+      "type": "question",
+      "text": "Is the compute resource replaced or multiplied often?",
+      "help": "Examples: blue-green deployments that create new apps, scale sets, many container apps running the same component, environments rebuilt from code.",
+      "options": [
+        { "label": "Yes, resources come and go", "next": "r_user_assigned" },
+        { "label": "No, it is long-lived", "next": "q_share" }
+      ]
+    },
+    "q_share": {
+      "type": "question",
+      "text": "Must access be granted before the resource exists, or shared by several resources of one component?",
+      "help": "A system-assigned identity only exists after the resource is created, which forces a second deployment step for role assignments.",
+      "options": [
+        { "label": "Yes", "next": "r_user_assigned" },
+        { "label": "No, one resource with its own access", "next": "r_system_assigned" }
+      ]
+    },
+    "q_non_azure": {
+      "type": "question",
+      "text": "What kind of host is it?",
+      "help": "Federation needs a platform that issues OpenID Connect tokens Entra ID can trust. Azure Arc needs an agent on the machine.",
+      "options": [
+        { "label": "Server that can run the Azure Arc agent", "next": "r_arc" },
+        { "label": "Kubernetes or platform with OIDC issuer", "next": "r_wif_external" },
+        { "label": "Neither", "next": "r_sp_cert" }
+      ]
+    },
+    "r_system_assigned": {
+      "type": "result",
+      "title": "System-assigned managed identity",
+      "summary": "Enable the system-assigned identity on the resource and grant it narrow data plane roles on each target. Nothing to store or rotate, and the identity is deleted with the resource.",
+      "why": [
+        "The resource is long-lived and does not share its permissions with anything else.",
+        "Audit logs map every action to exactly one resource.",
+        "Permissions end when the resource is deleted."
+      ],
+      "tradeoffs": [
+        "Role assignments can only be created after the resource exists, so deployments need an ordering step.",
+        "Replacing the resource creates a new identity that needs new role assignments."
+      ],
+      "watch": [
+        "Role and group membership changes can take several hours to apply because tokens are cached for around 24 hours. Grant access ahead of go-live and failover tests.",
+        "Role assignments are not removed when the identity is deleted. Clean them up.",
+        "Managed identities are not covered by Conditional Access for workload identities. Restrict the target's network and role scope instead."
+      ],
+      "alternatives": [
+        { "name": "User-assigned managed identity", "when": "The resource will be replaced regularly, or access must exist before deployment." }
+      ],
+      "links": [
+        { "text": "Managed identity best practice recommendations", "url": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/managed-identity-best-practice-recommendations" }
+      ],
+      "guide": "identity"
+    },
+    "r_user_assigned": {
+      "type": "result",
+      "title": "User-assigned managed identity, one per component",
+      "summary": "Create a user-assigned identity for this component in this environment, assign roles to it in advance, and attach it to every resource that runs the component.",
+      "why": [
+        "Role assignments survive when compute is replaced, scaled out or redeployed.",
+        "Access can be granted before the resource is deployed, in the same template.",
+        "Microsoft describes user-assigned as the recommended managed identity type for Microsoft services."
+      ],
+      "tradeoffs": [
+        "The identity has its own lifecycle and must be deleted explicitly.",
+        "Every resource that holds the identity gets all its permissions, so sharing across unrelated apps widens the blast radius."
+      ],
+      "watch": [
+        "Do not create one shared identity for a whole landing zone. Scope it to one component and one environment.",
+        "Applications must specify the client ID when more than one identity is attached.",
+        "Role changes can take several hours to apply because of token caching.",
+        "App Service Key Vault references use the system-assigned identity unless you select the user-assigned one explicitly."
+      ],
+      "alternatives": [
+        { "name": "System-assigned managed identity", "when": "A single long-lived resource needs its own isolated permissions and audit trail." }
+      ],
+      "links": [
+        { "text": "Managed identities for Azure resources overview", "url": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview" }
+      ],
+      "guide": "identity"
+    },
+    "r_secret_in_kv": {
+      "type": "result",
+      "title": "Managed identity to Key Vault, secret for the target",
+      "summary": "Keep the target's key or password in Azure Key Vault and read it at run time with a managed identity. The only stored secret is the one the target forces on you.",
+      "why": [
+        "The target cannot validate Entra tokens, so a secret is unavoidable.",
+        "The managed identity removes the bootstrap secret that would otherwise protect the vault."
+      ],
+      "tradeoffs": [
+        "You own rotation of the target's secret and the application must pick up new versions.",
+        "Key Vault becomes a run-time dependency. Cache the secret in memory."
+      ],
+      "watch": [
+        "Use one vault per application, environment and region with Azure RBAC and purge protection.",
+        "Use Key Vault references or the Secrets Store CSI Driver where the platform offers them, and check how quickly each picks up a rotated secret.",
+        "First confirm the target really lacks Entra support. Azure SQL, Storage, Service Bus, Event Hubs, Cosmos DB and Azure Database for PostgreSQL all accept Entra tokens."
+      ],
+      "alternatives": [
+        { "name": "Workload identity federation", "when": "The third-party platform can trust tokens from an external issuer instead of a shared secret." }
+      ],
+      "links": [
+        { "text": "Secure your Azure Key Vault", "url": "https://learn.microsoft.com/en-us/azure/key-vault/general/secure-key-vault" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_cross_tenant_fic": {
+      "type": "result",
+      "title": "Multitenant app with a managed identity as its federated credential",
+      "summary": "Register a multitenant app in the home tenant, add a user-assigned managed identity as its federated identity credential, provision the app into the other tenant and grant it roles there. No secret or certificate exists.",
+      "why": [
+        "Managed identities do not work across tenants on their own.",
+        "The app registration gives the other tenant a service principal to assign roles to.",
+        "The managed identity replaces the client secret that cross-tenant apps used to need."
+      ],
+      "tradeoffs": [
+        "More moving parts: an app registration, a user-assigned identity, a federated credential and consent in the target tenant.",
+        "The application code must perform a token exchange instead of a single managed identity call."
+      ],
+      "watch": [
+        "Only user-assigned identities can be used, and the identity and the app registration must be in the same tenant.",
+        "Access to resources in another cloud (for example a national cloud) is not supported.",
+        "A limit of 20 federated credentials applies per app.",
+        "Some services offer their own cross-tenant features, such as cross-tenant customer-managed keys. Use the documented pattern for the service."
+      ],
+      "alternatives": [
+        { "name": "Service principal with certificate", "when": "The client library or platform cannot perform the federated token exchange." },
+        { "name": "Azure Lighthouse", "when": "The need is management access for people or automation across customer tenants, not a workload's data access." }
+      ],
+      "links": [
+        { "text": "Configure an application to trust a managed identity", "url": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-config-app-trust-managed-identity" }
+      ],
+      "guide": "identity"
+    },
+    "r_aks_workload_identity": {
+      "type": "result",
+      "title": "Microsoft Entra Workload ID for AKS",
+      "summary": "Enable the cluster's OIDC issuer and workload identity, bind a Kubernetes service account to a user-assigned managed identity with a federated credential, and run pods under that service account.",
+      "why": [
+        "Pods get Entra tokens without any secret mounted in the cluster.",
+        "Each workload has its own service account and identity, so permissions are per workload and not per node.",
+        "It replaces pod-managed identity, which is deprecated."
+      ],
+      "tradeoffs": [
+        "Each identity supports a limited number of federated credentials, which matters when many clusters or namespaces share one identity.",
+        "Applications need a current Azure Identity or MSAL library that supports workload identity."
+      ],
+      "watch": [
+        "Do not let pods use the node's kubelet identity for application access.",
+        "The limit is 20 federated credentials per managed identity. Identity bindings address sharing across many clusters. Confirm its release status before relying on it.",
+        "Not supported on virtual nodes.",
+        "For cross-tenant targets, combine with a multitenant app that trusts the managed identity."
+      ],
+      "alternatives": [
+        { "name": "Secrets Store CSI Driver with workload identity", "when": "The pod needs a secret or certificate from Key Vault for a target that does not accept Entra tokens." },
+        { "name": "Service Connector", "when": "You want the binding between an AKS workload and a backing service configured for you." }
+      ],
+      "links": [
+        { "text": "Use Microsoft Entra Workload ID with AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview" }
+      ],
+      "guide": "containers"
+    },
+    "r_wif_cicd": {
+      "type": "result",
+      "title": "Workload identity federation for the pipeline",
+      "summary": "Give the pipeline a user-assigned managed identity or app registration with a federated credential that trusts the pipeline platform's tokens for a specific repository and environment. Store no secret in the pipeline.",
+      "why": [
+        "GitHub Actions, Azure Pipelines service connections and GitLab can present tokens that Entra ID trusts.",
+        "There is no secret to leak from pipeline variables or logs, and nothing expires unexpectedly.",
+        "The subject claim limits which repository, branch or environment can obtain the identity."
+      ],
+      "tradeoffs": [
+        "Standard federated credentials match one exact subject each, so many branches or environments need many credentials or the flexible variant, which is in preview.",
+        "Anyone who can run a workflow matching the subject can use the identity. Protect branches and environments."
+      ],
+      "watch": [
+        "Scope the subject to an environment with required reviewers for production.",
+        "Give the deployment identity control plane rights at the narrowest scope. Avoid Owner. If it must assign roles, use Role Based Access Control Administrator with a condition.",
+        "Keep the deployment identity separate from the runtime identity of the workload.",
+        "Self-hosted runners on Azure can use a managed identity directly."
+      ],
+      "alternatives": [
+        { "name": "Managed identity on self-hosted agents", "when": "Agents run on Azure VMs, scale sets or containers inside your network." },
+        { "name": "Service principal with certificate", "when": "The pipeline platform cannot issue OIDC tokens." }
+      ],
+      "links": [
+        { "text": "Workload identity federation", "url": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation" }
+      ],
+      "guide": "identity"
+    },
+    "r_arc": {
+      "type": "result",
+      "title": "Azure Arc-enabled server managed identity",
+      "summary": "Onboard the machine to Azure Arc and use its system-assigned managed identity, served from a local endpoint, to call Azure resources.",
+      "why": [
+        "Brings the managed identity model to servers on-premises and in other clouds.",
+        "No certificate or secret to distribute to the machine after onboarding."
+      ],
+      "tradeoffs": [
+        "Requires the Connected Machine agent, outbound connectivity to Azure and agent lifecycle management.",
+        "The identity is per machine, so a farm of servers needs a role assignment per machine or a group."
+      ],
+      "watch": [
+        "Only processes running as local administrators or members of the agent's designated group can request tokens. Control who is in that group.",
+        "User-assigned identity support on Arc-enabled servers is in preview.",
+        "The onboarding credential used at scale is itself sensitive. Scope and expire it."
+      ],
+      "alternatives": [
+        { "name": "Workload identity federation", "when": "The workload runs on Kubernetes or a platform with its own OIDC issuer." },
+        { "name": "Service principal with certificate", "when": "The agent cannot be installed." }
+      ],
+      "links": [
+        { "text": "Authenticate against Azure resources with Azure Arc-enabled servers", "url": "https://learn.microsoft.com/en-us/azure/azure-arc/servers/managed-identity-authentication" }
+      ],
+      "guide": "identity"
+    },
+    "r_wif_external": {
+      "type": "result",
+      "title": "Workload identity federation with the external issuer",
+      "summary": "Configure a federated identity credential on a user-assigned managed identity or app registration that trusts the external platform's OIDC issuer and the workload's subject.",
+      "why": [
+        "Kubernetes clusters in other clouds or on-premises, other cloud providers and SPIFFE-based platforms can all act as trusted issuers.",
+        "The workload exchanges its native platform token for an Entra token, so no Azure credential is stored outside Azure."
+      ],
+      "tradeoffs": [
+        "The external issuer becomes part of your trust chain. Its compromise is a compromise of the Azure access.",
+        "The issuer's discovery endpoint must be reachable by Entra ID."
+      ],
+      "watch": [
+        "Maximum 20 federated credentials per identity or app.",
+        "Match the subject exactly. Wildcards are not supported in standard credentials.",
+        "Arc-enabled Kubernetes documents workload identity federation with inconsistent preview labeling. Verify current status."
+      ],
+      "alternatives": [
+        { "name": "Azure Arc-enabled server managed identity", "when": "The workload runs directly on a server that can host the Arc agent." },
+        { "name": "Service principal with certificate", "when": "The platform has no usable OIDC issuer." }
+      ],
+      "links": [
+        { "text": "Workload identity federation", "url": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation" },
+        { "text": "Workload identity federation considerations", "url": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-considerations" }
+      ],
+      "guide": "identity"
+    },
+    "r_sp_cert": {
+      "type": "result",
+      "title": "Service principal with a certificate",
+      "summary": "Register an application, authenticate with a certificate whose private key is held in a hardware-backed or protected store, and automate rotation. Use this only when no secretless option exists.",
+      "why": [
+        "The host has no managed identity, no Arc agent and no trusted token issuer.",
+        "Microsoft's guidance prefers certificates over client secrets when a credential must exist."
+      ],
+      "tradeoffs": [
+        "You own issuance, storage, rotation and expiry monitoring.",
+        "Service principals that are not managed identities are not covered by the Entra backup authentication system."
+      ],
+      "watch": [
+        "Use app management policies to block client secrets and cap credential lifetimes.",
+        "Conditional Access for workload identities can restrict a single-tenant service principal by location. It needs Workload ID Premium.",
+        "Alert on certificate expiry and on sign-ins from unexpected locations.",
+        "Revisit the decision when the host platform changes. This is the option to migrate away from."
+      ],
+      "alternatives": [
+        { "name": "Azure Arc-enabled server managed identity", "when": "The agent can be installed after all." },
+        { "name": "Client secret in Key Vault", "when": "The client software supports only secrets. Treat it as a documented exception with short lifetime." }
+      ],
+      "links": [
+        { "text": "Security best practices for application properties", "url": "https://learn.microsoft.com/en-us/entra/identity-platform/security-best-practices-for-app-registration" }
+      ],
+      "guide": "identity"
+    },
+    "r_obo": {
+      "type": "result",
+      "title": "On-behalf-of flow with a secretless confidential client",
+      "summary": "The API receives the user's token, exchanges it for a downstream token with the OAuth 2.0 on-behalf-of flow, and calls the target as the user. The API authenticates the exchange with a managed identity federated credential or a certificate.",
+      "why": [
+        "The target enforces the user's own permissions, so the application cannot return data the user may not see.",
+        "Audit logs at the target show the user, not a shared application identity."
+      ],
+      "tradeoffs": [
+        "Needs delegated permissions and consent for each downstream API.",
+        "Token caching is per user, and long-running background work cannot rely on a user token that expires."
+      ],
+      "watch": [
+        "The middle tier still needs its own credential for the exchange. Use a managed identity as a federated credential on the app registration to avoid a secret.",
+        "The target must support user-level authorization, for example data plane RBAC or row-level security.",
+        "Handle Conditional Access claims challenges from the downstream API and pass them back to the client.",
+        "For background processing after the user leaves, switch to an application identity with narrowly scoped permissions."
+      ],
+      "alternatives": [
+        { "name": "Managed identity with application-level authorization", "when": "All users of the app may see the same data, or the target cannot authorize individual users." }
+      ],
+      "links": [
+        { "text": "Authentication flows and application scenarios", "url": "https://learn.microsoft.com/en-us/entra/identity-platform/authentication-flows-app-scenarios" }
+      ],
+      "guide": "identity"
+    },
+    "r_agent_identity": {
+      "type": "result",
+      "title": "Microsoft Entra Agent ID agent identity",
+      "summary": "Give the agent its own agent identity created from a blueprint. Interactive agents act for the user with on-behalf-of. Autonomous agents use their own narrowly scoped permissions.",
+      "why": [
+        "Agent actions are logged and governed as agents, separate from users and ordinary applications.",
+        "Each agent has a sponsor and its own permissions instead of sharing a project or service identity.",
+        "Microsoft Foundry Agent Service provisions an agent identity per agent."
+      ],
+      "tradeoffs": [
+        "Applying Conditional Access, ID Protection and governance to agents needs Microsoft Agent 365 licensing.",
+        "Some delegation paths are in preview, and third-party tools may need an in-conversation OAuth sign-in instead."
+      ],
+      "watch": [
+        "Agents created before per-agent identities may still use a shared project identity. Migration changes the identity, so role assignments must be recreated.",
+        "New agent identities start without resource permissions. Grant least privilege explicitly.",
+        "Prefer user delegation for data access so that the user's permissions bound what the agent can retrieve."
+      ],
+      "alternatives": [
+        { "name": "User-assigned managed identity", "when": "The component is a conventional service that calls a model, not an agent with its own lifecycle and tools." }
+      ],
+      "links": [
+        { "text": "What is Microsoft Entra Agent ID?", "url": "https://learn.microsoft.com/en-us/entra/agent-id/what-is-microsoft-entra-agent-id" },
+        { "text": "Agent identity concepts in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/agent-identity" }
+      ],
+      "guide": "ai-agents"
+    }
+  },
+  "sources": [
+    { "text": "Managed identities for Azure resources overview", "url": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview" },
+    { "text": "Workload identity federation", "url": "https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation" },
+    { "text": "Security best practices for application properties", "url": "https://learn.microsoft.com/en-us/entra/identity-platform/security-best-practices-for-app-registration" }
+  ]
+}

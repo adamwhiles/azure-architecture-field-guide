@@ -1,0 +1,527 @@
+{
+  "id": "compute-selection",
+  "title": "Choose a compute service",
+  "category": "architecture",
+  "summary": "Pick the Azure compute service and hosting plan for one workload component, from migration approach through control needs to workload shape.",
+  "intro": "Use this tree for one component at a time: a web tier, an API, a worker, a batch job. It follows Microsoft's compute decision tree (migrate or build new, then how much control you need) and extends it to current hosting plans and tiers. The result is a starting candidate to test against limits, networking and cost, not a final design.",
+  "assumptions": [
+    "The workload runs in a public Azure region. Hybrid and edge options such as Azure Local are covered in the compute guide.",
+    "Desktop virtualization (Azure Virtual Desktop, Windows 365) and GPU model hosting are out of scope here.",
+    "Relational databases and other data services are chosen separately. Prefer a managed data service over a database on virtual machines."
+  ],
+  "start": "q_start",
+  "nodes": {
+    "q_start": {
+      "type": "question",
+      "text": "Are you migrating an existing workload or building a new one?",
+      "help": "Rebuilding or substantially refactoring an existing application counts as building new for this tree.",
+      "options": [
+        { "label": "Migrating an existing workload", "next": "q_migrate" },
+        { "label": "Building new or refactoring", "next": "q_control" }
+      ]
+    },
+    "q_migrate": {
+      "type": "question",
+      "text": "How will the workload move to Azure?",
+      "help": "Lift and shift means no code changes. Microsoft's guidance for migrations is like-for-like first, and optimize later unless time and budget allow a redesign.",
+      "options": [
+        { "label": "Lift and shift, no code change", "next": "q_lift" },
+        { "label": "Vendor (COTS) software", "next": "q_cots" },
+        { "label": "Cloud optimized: we will refactor", "next": "q_control" }
+      ]
+    },
+    "q_lift": {
+      "type": "question",
+      "text": "What does the workload run on today?",
+      "help": "Pick the closest match. OS dependencies means installers, registry settings, COM components or mapped drives.",
+      "options": [
+        { "label": "VMware, and it must stay on VMware", "next": "r_avs" },
+        { "label": "Windows IIS web app with OS dependencies", "next": "r_managed_instance" },
+        { "label": "Web app or API with no OS dependencies", "next": "r_app_service" },
+        { "label": "Containers already", "next": "q_k8s" },
+        { "label": "Other servers", "next": "q_vm_group" }
+      ]
+    },
+    "q_cots": {
+      "type": "question",
+      "text": "What does the software vendor support?",
+      "help": "The vendor's support statement is a hard constraint. Running COTS software on a platform the vendor does not support moves the risk to you.",
+      "options": [
+        { "label": "Only a named OS on servers", "next": "q_vm_group" },
+        { "label": "Container images or Helm charts", "next": "q_k8s" },
+        { "label": "A platform service such as App Service", "next": "r_app_service" }
+      ]
+    },
+    "q_control": {
+      "type": "question",
+      "text": "Do you need full control of the operating system or specific hardware?",
+      "help": "Examples: kernel settings, host agents, licensed software tied to a host, InfiniBand, local NVMe, confidential computing. A preference for control is not a requirement.",
+      "options": [
+        { "label": "Yes", "next": "q_vm_group" },
+        { "label": "No", "next": "q_hpc" }
+      ]
+    },
+    "q_vm_group": {
+      "type": "question",
+      "text": "Is this a group of interchangeable instances, or individual servers each with their own identity?",
+      "help": "Two or more VMs doing the same job behind a load balancer or pulling from a queue are a group, even if they never autoscale.",
+      "options": [
+        { "label": "Interchangeable instances", "next": "r_vmss" },
+        { "label": "Individual servers", "next": "r_vm" }
+      ]
+    },
+    "q_hpc": {
+      "type": "question",
+      "text": "Is this large-scale parallel or high performance computing (HPC) batch work?",
+      "help": "Thousands of independent tasks, tightly coupled MPI jobs, rendering or simulation runs that need specific VM sizes.",
+      "options": [
+        { "label": "Yes", "next": "r_batch" },
+        { "label": "No", "next": "q_packaging" }
+      ]
+    },
+    "q_packaging": {
+      "type": "question",
+      "text": "How is the application packaged for deployment?",
+      "options": [
+        { "label": "Container images", "next": "q_k8s" },
+        { "label": "Code, deployed to a managed runtime", "next": "q_shape" }
+      ]
+    },
+    "q_k8s": {
+      "type": "question",
+      "text": "Do you need direct access to the Kubernetes API, or is OpenShift an organizational standard?",
+      "help": "Kubernetes API needs include custom resource definitions, operators, vendor Helm charts, DaemonSets, or network policy between components.",
+      "options": [
+        { "label": "Kubernetes API is needed", "next": "r_aks" },
+        { "label": "OpenShift is our standard", "next": "r_aro" },
+        { "label": "Neither", "next": "q_container_shape" }
+      ]
+    },
+    "q_container_shape": {
+      "type": "question",
+      "text": "What shape is the containerized workload?",
+      "options": [
+        { "label": "Services, APIs or event-driven workers", "next": "r_aca" },
+        { "label": "Scheduled or run-to-completion jobs", "next": "r_aca_jobs" },
+        { "label": "One web app, team already uses App Service", "next": "r_app_service" },
+        { "label": "A single short task or isolated container", "next": "r_aci" }
+      ]
+    },
+    "q_shape": {
+      "type": "question",
+      "text": "What kind of workload is the code?",
+      "options": [
+        { "label": "Event-driven, short-lived handlers", "next": "r_functions_flex" },
+        { "label": "Server-side web app or API", "next": "r_app_service" },
+        { "label": "Static front end with a small API", "next": "r_swa" },
+        { "label": "Background or scheduled job", "next": "q_job" }
+      ]
+    },
+    "q_job": {
+      "type": "question",
+      "text": "What best describes the background job?",
+      "help": "Functions suit per-event or timer work measured in minutes. Jobs suit run-to-completion tasks. Logic Apps suit integration across systems using connectors.",
+      "options": [
+        { "label": "Short, triggered by events or a timer", "next": "r_functions_flex" },
+        { "label": "Long-running or needs a custom runtime", "next": "r_aca_jobs" },
+        { "label": "A workflow across systems with connectors", "next": "r_logic_apps" }
+      ]
+    },
+    "r_vm": {
+      "type": "result",
+      "title": "Azure Virtual Machines, zonal, current-generation size",
+      "summary": "Use individual virtual machines pinned to availability zones, on a current-generation size family, with explicit outbound connectivity. This is the right answer when the operating system or the vendor's support statement is the constraint.",
+      "why": [
+        "The workload needs OS-level control or a platform the vendor names.",
+        "Each server has its own identity or configuration, so a scale set model adds little.",
+        "Every network, storage and hardware option on Azure is available to VMs."
+      ],
+      "tradeoffs": [
+        "You own patching, hardening, backup, monitoring and high availability design.",
+        "A single zonal VM does not survive a zone outage. Resilience needs a second instance in another zone or a recovery plan."
+      ],
+      "watch": [
+        "Check the size family is not on the retirement list: Dv2, Dv3, Ev3, F, Fsv2 and older B and A series have announced retirement dates.",
+        "New virtual networks default to private subnets. Add a NAT gateway, load balancer outbound rule or a route to a firewall.",
+        "A reservation is a billing discount only. Use an on-demand capacity reservation if recovery depends on capacity being available.",
+        "Spot VMs have no SLA and are evicted with 30 seconds of notice."
+      ],
+      "alternatives": [
+        { "name": "Virtual Machine Scale Sets (Flexible)", "when": "Two or more VMs do the same job, even without autoscale." },
+        { "name": "Managed Instance on App Service", "when": "A Windows web app only needs installers, registry settings or COM components, not a full server." },
+        { "name": "Azure Dedicated Host", "when": "Licensing or compliance requires a physical server dedicated to you." }
+      ],
+      "links": [
+        { "text": "Virtual machine sizes overview", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/overview" },
+        { "text": "VM size retirements and capacity restrictions", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/lifecycle/retirements-and-capacity-restrictions" },
+        { "text": "Reliability in Azure Virtual Machines", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-virtual-machines" }
+      ],
+      "guide": "compute"
+    },
+    "r_vmss": {
+      "type": "result",
+      "title": "Virtual Machine Scale Sets, Flexible orchestration, across zones",
+      "summary": "Run interchangeable VMs as a scale set in Flexible orchestration mode spread across availability zones. Microsoft recommends this over standalone VMs or availability sets for high availability.",
+      "why": [
+        "Instances are interchangeable, so zone spreading, automatic instance repair and a single upgrade model apply.",
+        "Flexible mode uses standard VMs, so backup, Site Recovery and VM tooling still work.",
+        "You can mix Spot and standard capacity and several VM sizes in one scale set."
+      ],
+      "tradeoffs": [
+        "You still own the image, patching and application deployment.",
+        "Autoscale reacts in minutes because new instances must boot and configure."
+      ],
+      "watch": [
+        "The orchestration mode cannot be changed after creation.",
+        "Flexible mode needs explicit outbound connectivity.",
+        "Choose Uniform mode only when a dependency such as Service Fabric requires it.",
+        "Size so the remaining zones carry peak load when one zone is lost."
+      ],
+      "alternatives": [
+        { "name": "Azure Kubernetes Service", "when": "The instances exist only to run containers." },
+        { "name": "Azure Batch", "when": "The instances exist to work through a queue of batch tasks." },
+        { "name": "Azure Virtual Machines", "when": "Servers are not interchangeable." }
+      ],
+      "links": [
+        { "text": "Orchestration modes for Virtual Machine Scale Sets", "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-orchestration-modes" }
+      ],
+      "guide": "compute"
+    },
+    "r_avs": {
+      "type": "result",
+      "title": "Azure VMware Solution",
+      "summary": "Move the VMware estate onto dedicated hosts running vSphere, vSAN and NSX in Azure. Use it when VMs must stay in VMware format or a datacenter exit date leaves no time to convert.",
+      "why": [
+        "Existing VMs, tooling and operational skills carry over without conversion.",
+        "It is the fastest route out of a datacenter for a large VMware estate."
+      ],
+      "tradeoffs": [
+        "You pay for dedicated hosts whether they are full or not, with a minimum of three hosts.",
+        "It is a migration landing point, not a target for new cloud-native work."
+      ],
+      "watch": [
+        "Since 1 November 2025 new purchases do not include the VMware Cloud Foundation license. Model the cost of bringing your own.",
+        "Generation 1 private clouds connect through ExpressRoute. Generation 2 sits in a virtual network and is limited to the AV64 host type.",
+        "Plan what moves to native Azure services afterwards, or the estate stays frozen."
+      ],
+      "alternatives": [
+        { "name": "Azure Virtual Machines", "when": "You can convert VMs with Azure Migrate and do not need VMware tooling." }
+      ],
+      "links": [
+        { "text": "Azure VMware Solution introduction", "url": "https://learn.microsoft.com/en-us/azure/azure-vmware/introduction" }
+      ],
+      "guide": "compute"
+    },
+    "r_managed_instance": {
+      "type": "result",
+      "title": "Managed Instance on App Service (Windows, Premium v4)",
+      "summary": "Host the Windows web app on App Service with Managed Instance, which allows install scripts, registry settings, mapped storage and COM or MSI components while Microsoft still runs the platform.",
+      "why": [
+        "The app would otherwise need VMs only because of OS-level dependencies.",
+        "You keep App Service features such as scaling, private endpoints and virtual network integration."
+      ],
+      "tradeoffs": [
+        "Windows only, on Premium v4 sizes, in a limited set of regions.",
+        "No domain join, Kerberos or NTLM. Identity is Microsoft Entra ID and managed identity."
+      ],
+      "watch": [
+        "Check region availability before committing a migration plan to it.",
+        "Changes made over Remote Desktop do not persist. Put all configuration in the install scripts.",
+        "WebJobs and non-HTTP listeners are not supported."
+      ],
+      "alternatives": [
+        { "name": "Azure Virtual Machines", "when": "The app needs domain join, Windows authentication or software outside the web app." },
+        { "name": "App Service (standard)", "when": "The OS dependencies can be removed with modest code changes." }
+      ],
+      "links": [
+        { "text": "Managed Instance on Azure App Service", "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-managed-instance" }
+      ],
+      "guide": "compute"
+    },
+    "r_app_service": {
+      "type": "result",
+      "title": "App Service on a Premium v3 or v4 plan, zone redundant",
+      "summary": "Host the web app or API on App Service, as code or as a custom container, on a Premium plan with at least two instances and zone redundancy for production.",
+      "why": [
+        "It is an HTTP workload in a supported runtime or a single container.",
+        "Deployment slots, managed certificates, built-in authentication and autoscale come with the platform.",
+        "Private endpoints and virtual network integration cover private networking without an isolated environment."
+      ],
+      "tradeoffs": [
+        "You pay for plan instances whether busy or idle, and there is no scale to zero.",
+        "All apps in a plan share its instances unless you split plans."
+      ],
+      "watch": [
+        "HTTP requests time out after about 230 seconds on Windows and 240 on Linux.",
+        "Premium v4 has no stable outbound IP addresses and does not support Windows containers.",
+        "Zone redundancy needs at least two instances and a scale unit that supports zones.",
+        "A private endpoint does not disable public access by itself."
+      ],
+      "alternatives": [
+        { "name": "Azure Container Apps", "when": "There are several services, non-HTTP workers or a need to scale to zero." },
+        { "name": "App Service Environment v3", "when": "You need more than 30 instances per plan or single-tenant compute in your own subnet." },
+        { "name": "Azure Static Web Apps", "when": "The front end is static files with a small API." }
+      ],
+      "links": [
+        { "text": "Azure App Service plans", "url": "https://learn.microsoft.com/en-us/azure/app-service/overview-hosting-plans" },
+        { "text": "Reliability in Azure App Service", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-app-service" }
+      ],
+      "guide": "compute"
+    },
+    "r_batch": {
+      "type": "result",
+      "title": "Azure Batch with dedicated and Spot node pools",
+      "summary": "Use Azure Batch to schedule large parallel or HPC work on pools of VMs that scale to zero between jobs. There is no charge for Batch itself.",
+      "why": [
+        "Batch handles pool creation, task queuing, retries and dependencies for thousands of tasks.",
+        "Any VM size is available, including HPC sizes with InfiniBand and GPU sizes.",
+        "Spot nodes cut cost for interruptible tasks."
+      ],
+      "tradeoffs": [
+        "A command-line application model: you package executables and manage pools and images.",
+        "Spot nodes have no SLA and tasks on them can be preempted and requeued."
+      ],
+      "watch": [
+        "Pools need outbound port 443 to the Batch node management service tag, or a node management private endpoint.",
+        "Zonal node placement is set when the pool is created and is best effort.",
+        "Decide the pool allocation mode (Batch service or user subscription) before creating the account."
+      ],
+      "alternatives": [
+        { "name": "Azure CycleCloud", "when": "You want to run your own scheduler such as Slurm, PBS Professional or LSF." },
+        { "name": "Container Apps jobs", "when": "The work is ordinary scheduled or event-driven tasks of modest size." },
+        { "name": "Azure Kubernetes Service", "when": "A cluster already exists and the team wants batch work on the same platform." }
+      ],
+      "links": [
+        { "text": "Azure Batch technical overview", "url": "https://learn.microsoft.com/en-us/azure/batch/batch-technical-overview" },
+        { "text": "Azure CycleCloud overview", "url": "https://learn.microsoft.com/en-us/azure/cyclecloud/overview" }
+      ],
+      "guide": "compute"
+    },
+    "r_aks": {
+      "type": "result",
+      "title": "Azure Kubernetes Service, starting with AKS Automatic",
+      "summary": "Use AKS when the workload depends on the Kubernetes API. Start with AKS Automatic and move to AKS Standard only for a named requirement such as Windows node pools or a different network plugin.",
+      "why": [
+        "AKS gives direct access to the Kubernetes API and control plane.",
+        "Vendor charts, operators and custom resources run unchanged.",
+        "AKS Automatic preconfigures node provisioning, upgrades, networking and security defaults."
+      ],
+      "tradeoffs": [
+        "The highest operational burden of the application platforms: upgrades, node images, ingress and policy need an owner.",
+        "A baseline of system nodes and add-ons is paid for on every cluster."
+      ],
+      "watch": [
+        "Use the Standard or Premium control plane tier for production. The Free tier has no SLA.",
+        "With egress forced through a firewall, allow the required AKS endpoints or use a network isolated cluster.",
+        "Kubenet retires on 31 March 2028. Use Azure CNI Overlay.",
+        "Follow the container platform tree for the Automatic or Standard decision."
+      ],
+      "alternatives": [
+        { "name": "Azure Container Apps", "when": "Nothing in the workload calls the Kubernetes API." },
+        { "name": "Azure Red Hat OpenShift", "when": "The organization has standardized on OpenShift." }
+      ],
+      "links": [
+        { "text": "Introduction to AKS Automatic", "url": "https://learn.microsoft.com/en-us/azure/aks/intro-aks-automatic" },
+        { "text": "Choose an Azure container service", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/choose-azure-container-service" }
+      ],
+      "guide": "containers"
+    },
+    "r_aro": {
+      "type": "result",
+      "title": "Azure Red Hat OpenShift",
+      "summary": "Use Azure Red Hat OpenShift when OpenShift is the organizational standard. It is jointly engineered, operated and supported by Microsoft and Red Hat.",
+      "why": [
+        "The same OpenShift developer experience, operators and support contract as elsewhere in the organization.",
+        "One support path covers the platform and Red Hat software."
+      ],
+      "tradeoffs": [
+        "An OpenShift license component is charged on worker nodes on top of VM cost.",
+        "Standard clusters need at least three control plane and three worker nodes in your subscription."
+      ],
+      "watch": [
+        "Consider the hosted control planes architecture for new clusters. Existing clusters cannot be migrated to it.",
+        "No Windows worker nodes.",
+        "Check the egress lockdown behavior for your version before finalizing firewall rules."
+      ],
+      "alternatives": [
+        { "name": "Azure Kubernetes Service", "when": "There is no existing OpenShift investment." }
+      ],
+      "links": [
+        { "text": "Azure Red Hat OpenShift overview", "url": "https://learn.microsoft.com/en-us/azure/openshift/intro-openshift" }
+      ],
+      "guide": "containers"
+    },
+    "r_aca": {
+      "type": "result",
+      "title": "Azure Container Apps, workload profiles environment",
+      "summary": "Run the services in Azure Container Apps on the Consumption profile of a workload profiles environment, adding Dedicated profiles only where needed. Microsoft's microservices guidance says to start here.",
+      "why": [
+        "Scaling rules, ingress, certificates, revisions and service discovery are built in.",
+        "Apps scale to zero and are billed for use.",
+        "No cluster to upgrade or secure."
+      ],
+      "tradeoffs": [
+        "No Kubernetes API, no network policy between apps, no Windows or privileged containers.",
+        "The environment is the only isolation boundary."
+      ],
+      "watch": [
+        "Set zone redundancy and subnet size when the environment is created. Neither can be changed later.",
+        "User-defined routes and NAT gateway need a workload profiles environment, not the legacy Consumption-only type.",
+        "Set minimum replicas for latency-sensitive apps, and at least two for zone redundancy.",
+        "There is no built-in web application firewall. Put Application Gateway or Front Door in front."
+      ],
+      "alternatives": [
+        { "name": "Azure Kubernetes Service", "when": "A requirement for the Kubernetes API or stricter isolation appears." },
+        { "name": "App Service", "when": "It is a single steady web app and the team prefers deployment slots." }
+      ],
+      "links": [
+        { "text": "Comparing Container Apps with other Azure container options", "url": "https://learn.microsoft.com/en-us/azure/container-apps/compare-options" },
+        { "text": "Workload profiles in Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/workload-profiles-overview" }
+      ],
+      "guide": "containers"
+    },
+    "r_aca_jobs": {
+      "type": "result",
+      "title": "Azure Container Apps jobs",
+      "summary": "Package the task as a container and run it as a Container Apps job with a manual, schedule or event trigger. It runs to completion and stops.",
+      "why": [
+        "Any language or existing executable works because the unit is a container.",
+        "Parallelism, retries and a replica timeout are configured per job.",
+        "It shares an environment with related apps, so networking and identity are already in place."
+      ],
+      "tradeoffs": [
+        "Replica size is limited to the workload profile you choose.",
+        "No built-in task dependencies or large-scale scheduling as in Azure Batch."
+      ],
+      "watch": [
+        "Platform maintenance can interrupt long-running replicas. Set a retry limit and make the job restartable.",
+        "Jobs do not support ingress or Dapr.",
+        "Jobs in a failed zone are marked failed."
+      ],
+      "alternatives": [
+        { "name": "Azure Functions", "when": "The work is per-event and short, and triggers and bindings save code." },
+        { "name": "Azure Batch", "when": "There are thousands of tasks or specific VM sizes are needed." },
+        { "name": "App Service WebJobs", "when": "The job belongs to an existing App Service app and should be managed with it." }
+      ],
+      "links": [
+        { "text": "Jobs in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/jobs" }
+      ],
+      "guide": "containers"
+    },
+    "r_aci": {
+      "type": "result",
+      "title": "Azure Container Instances",
+      "summary": "Run the container as a single container group in Azure Container Instances. It is a building block for one-off tasks, agents and burst capacity, with no orchestration.",
+      "why": [
+        "One isolated container is needed for a short time, with nothing to maintain between runs.",
+        "A confidential SKU is available for hardware-attested execution."
+      ],
+      "tradeoffs": [
+        "No scaling, load balancing, rolling updates or certificates. You build those elsewhere.",
+        "Each start pays for image pull and startup unless you use standby pools."
+      ],
+      "watch": [
+        "GPU container groups were retired on 14 July 2025.",
+        "In a virtual network there is no public IP, and Microsoft names NAT gateway as the supported outbound configuration.",
+        "Zone support is pinning to one zone, not zone redundancy."
+      ],
+      "alternatives": [
+        { "name": "Container Apps jobs", "when": "You want schedules, event triggers, retries and scale rules managed for you." },
+        { "name": "Azure Container Apps", "when": "The container is a long-running service." }
+      ],
+      "links": [
+        { "text": "Azure Container Instances overview", "url": "https://learn.microsoft.com/en-us/azure/container-instances/container-instances-overview" }
+      ],
+      "guide": "containers"
+    },
+    "r_functions_flex": {
+      "type": "result",
+      "title": "Azure Functions on the Flex Consumption plan",
+      "summary": "Write the handlers as Azure Functions and host them on Flex Consumption, Microsoft's recommended serverless plan, with virtual network integration and optional always-ready instances.",
+      "why": [
+        "Triggers and bindings cover queues, topics, events, timers and HTTP without infrastructure code.",
+        "It scales per function to 1,000 instances and back to zero.",
+        "Private endpoints and virtual network integration are supported, unlike the legacy Consumption plan."
+      ],
+      "tradeoffs": [
+        "Linux only, one app per plan, and no deployment slots.",
+        "A cold start applies after idle unless you pay for always-ready instances."
+      ],
+      "watch": [
+        "HTTP-triggered functions must respond within 230 seconds.",
+        "A zone-redundant Flex Consumption app keeps always-ready instances and does not scale to zero.",
+        "The host storage account is a dependency to secure and make resilient.",
+        "Use the functions hosting plan tree if you need Windows, containers or an existing plan."
+      ],
+      "alternatives": [
+        { "name": "Functions Premium plan", "when": "Windows is required or several apps should share warm instances." },
+        { "name": "Container Apps jobs", "when": "The work is long-running or not written to the Functions model." },
+        { "name": "Azure Logic Apps", "when": "The work is integration between systems using connectors." }
+      ],
+      "links": [
+        { "text": "Azure Functions Flex Consumption plan", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/flex-consumption-plan" },
+        { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+      ],
+      "guide": "compute"
+    },
+    "r_swa": {
+      "type": "result",
+      "title": "Azure Static Web Apps, Standard plan",
+      "summary": "Host the static front end on Static Web Apps and link an API backend. Use the Standard plan for production: the Free plan has no SLA.",
+      "why": [
+        "Static content is distributed globally by the platform.",
+        "Pull request preview environments, authentication and certificates are built in.",
+        "The Standard plan can link an existing Functions, App Service, Container Apps or API Management backend."
+      ],
+      "tradeoffs": [
+        "The API is HTTP only under the /api route with a 45-second request limit.",
+        "No outbound virtual network path, and linked backends cannot be network isolated."
+      ],
+      "watch": [
+        "A private endpoint makes the app regional and removes global distribution.",
+        "The Dedicated plan was retired on 31 October 2025 and database connections ended on 30 November 2025.",
+        "Check app size and custom domain quotas for the plan."
+      ],
+      "alternatives": [
+        { "name": "App Service", "when": "Pages are rendered on the server, connections are long-lived, or the app must be fully private." },
+        { "name": "Storage static website with Azure Front Door", "when": "You only need static file hosting behind your own edge configuration." }
+      ],
+      "links": [
+        { "text": "Azure Static Web Apps hosting plans", "url": "https://learn.microsoft.com/en-us/azure/static-web-apps/plans" },
+        { "text": "API support in Azure Static Web Apps", "url": "https://learn.microsoft.com/en-us/azure/static-web-apps/apis-overview" }
+      ],
+      "guide": "compute"
+    },
+    "r_logic_apps": {
+      "type": "result",
+      "title": "Azure Logic Apps",
+      "summary": "Build the process as a Logic Apps workflow. Choose the Standard plan when you need virtual network integration or several workflows per resource, and Consumption for occasional pay-per-execution workflows.",
+      "why": [
+        "The work is orchestration across systems, and connectors remove most of the code.",
+        "Stateful workflows handle long waits, retries and approvals."
+      ],
+      "tradeoffs": [
+        "Designer-first authoring is harder to test and review than code.",
+        "Connector behavior and limits become part of your design."
+      ],
+      "watch": [
+        "Integration Service Environments are retired. Standard on a workflow service plan or App Service Environment v3 is the isolated option.",
+        "Put custom logic in Functions called from the workflow instead of long inline expressions."
+      ],
+      "alternatives": [
+        { "name": "Azure Functions with Durable Functions", "when": "The orchestration is code-first and the team prefers testing it as code." },
+        { "name": "Container Apps jobs", "when": "It is a scheduled task, not an integration workflow." }
+      ],
+      "links": [
+        { "text": "Integration and automation platform options in Azure", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-compare-logic-apps-ms-flow-webjobs" },
+        { "text": "Logic Apps single-tenant and multitenant comparison", "url": "https://learn.microsoft.com/en-us/azure/logic-apps/single-tenant-overview-compare" }
+      ],
+      "guide": "integration"
+    }
+  },
+  "sources": [
+    { "text": "Choose an Azure compute service", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/compute-decision-tree" },
+    { "text": "Choose an Azure compute option for microservices", "url": "https://learn.microsoft.com/en-us/azure/architecture/microservices/design/compute-options" },
+    { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+  ]
+}

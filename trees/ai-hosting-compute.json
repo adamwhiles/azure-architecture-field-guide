@@ -1,0 +1,384 @@
+{
+  "id": "ai-hosting-compute",
+  "title": "Choose hosting for AI apps and models",
+  "category": "ai",
+  "summary": "Where the orchestration layer and any self-hosted models run: Foundry Agent Service, App Service, Container Apps, AKS, Functions, Azure Machine Learning endpoints or GPU VMs.",
+  "intro": "Use this tree to place the application or agent code and any model you host yourself. The first split is whether you only call model APIs, which needs ordinary CPU compute, or host model weights, which needs GPUs or an ML serving platform. Have the scale pattern, existing platform standards, network isolation needs and longest request duration to hand.",
+  "assumptions": [
+    "Models consumed as APIs come from Foundry Models and are chosen separately.",
+    "Network isolation with private endpoints is achievable on every option here, with different effort. Check the specific feature support for your design.",
+    "Feature status is as of December 2026."
+  ],
+  "start": "q_host_model",
+  "nodes": {
+    "q_host_model": {
+      "type": "question",
+      "text": "Do you host model weights yourself, or only call model APIs?",
+      "help": "Calling Foundry Models needs no GPU in your subscription. Hosting an open or custom model does.",
+      "options": [
+        { "label": "Only call model APIs", "next": "q_managed_agent" },
+        { "label": "Host an open or custom generative model", "next": "q_catalog" },
+        { "label": "Host a classic ML model we trained", "next": "q_ml_mode" }
+      ]
+    },
+    "q_ml_mode": {
+      "type": "question",
+      "text": "Is scoring online per request, or offline over large datasets?",
+      "options": [
+        { "label": "Online, low latency", "next": "r_aml_online" },
+        { "label": "Offline batch scoring", "next": "r_aml_batch" }
+      ]
+    },
+    "q_catalog": {
+      "type": "question",
+      "text": "Is the model in the Foundry catalog for managed compute, and is a Microsoft-managed endpoint acceptable?",
+      "help": "Managed compute serves catalog models such as the Hugging Face collection on dedicated GPUs with a curated runtime.",
+      "options": [
+        { "label": "Yes", "next": "r_managed_compute" },
+        { "label": "No, we need our own runtime or platform", "next": "q_gpu_shape" }
+      ]
+    },
+    "q_gpu_shape": {
+      "type": "question",
+      "text": "What best describes the GPU workload and the platform you run today?",
+      "options": [
+        { "label": "Bursty inference, one GPU per replica, scale to zero", "next": "r_aca_gpu" },
+        { "label": "Sustained or multi-GPU serving, or we run AKS", "next": "r_aks_gpu" },
+        { "label": "Training, HPC or specialized SKUs and drivers", "next": "r_gpu_vm" }
+      ]
+    },
+    "q_managed_agent": {
+      "type": "question",
+      "text": "Is the workload an agent that fits Foundry Agent Service, including its regions and network options?",
+      "help": "Prompt agents need no compute from you. Hosted agents run your container in Microsoft-managed sessions.",
+      "options": [
+        { "label": "Yes, let Microsoft host the agent runtime", "next": "r_agent_service" },
+        { "label": "No, it is a wider app or needs more control", "next": "q_platform" }
+      ]
+    },
+    "q_platform": {
+      "type": "question",
+      "text": "Does the organization already run a governed AKS platform that this workload should join?",
+      "options": [
+        { "label": "Yes, with a platform team", "next": "r_aks_app" },
+        { "label": "No", "next": "q_pattern" }
+      ]
+    },
+    "q_pattern": {
+      "type": "question",
+      "text": "What is the dominant execution pattern?",
+      "options": [
+        { "label": "Web app or API with streaming chat", "next": "q_packaging" },
+        { "label": "Event-driven steps, ingestion, tool endpoints", "next": "r_functions" },
+        { "label": "Several services or long-running background jobs", "next": "r_container_apps" }
+      ]
+    },
+    "q_packaging": {
+      "type": "question",
+      "text": "Does the team deploy code to a managed web platform, or containers with sidecars and several services?",
+      "options": [
+        { "label": "Code or a single container, simplest operations", "next": "r_app_service" },
+        { "label": "Containers, several services, scale to zero", "next": "r_container_apps" }
+      ]
+    },
+    "r_agent_service": {
+      "type": "result",
+      "title": "Foundry Agent Service: prompt agent or hosted agent",
+      "summary": "Run the agent in Foundry Agent Service. Use a prompt agent when configuration is enough, or a hosted agent when you bring your own code in a container.",
+      "why": [
+        "Microsoft runs the agent loop, state, scaling, identity and tracing, so you operate no orchestration compute.",
+        "Hosted agents scale per session with isolation and scale to zero when idle."
+      ],
+      "tradeoffs": [
+        "You accept the service's regions, protocols, session limits and release cadence.",
+        "The user-facing front end still needs hosting somewhere else."
+      ],
+      "watch": [
+        "Confirm private networking support for the Foundry resource and for every dependency the agent calls.",
+        "Hosted agents bill for allocated CPU and memory per active session, in addition to model tokens.",
+        "Some session features and framework hosting packages were still preview or prerelease."
+      ],
+      "alternatives": [
+        { "name": "Azure Container Apps", "when": "You want the same container under your own scaling, network and release control." },
+        { "name": "App Service", "when": "The agent is a small part of a conventional web application." }
+      ],
+      "links": [
+        { "text": "Foundry Agent Service overview", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/overview" },
+        { "text": "What are hosted agents?", "url": "https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agents" }
+      ],
+      "guide": "ai-agents"
+    },
+    "r_app_service": {
+      "type": "result",
+      "title": "Azure App Service (zone redundant)",
+      "summary": "Host the chat front end and orchestration API on App Service with virtual network integration, private endpoints and managed identity, as in the baseline Foundry chat reference architecture.",
+      "why": [
+        "The simplest managed platform for a web app or API that only calls model APIs.",
+        "It is the compute used in Microsoft's baseline Foundry chat reference architecture, with zone redundancy and deployment slots."
+      ],
+      "tradeoffs": [
+        "Always-on instances, with no scale to zero.",
+        "Less suited to many small services or background workers than a container platform."
+      ],
+      "watch": [
+        "HTTP requests have an idle timeout of about four minutes at the platform load balancer. Stream responses and move long agent runs to background processing.",
+        "Size for concurrent streaming connections, not only requests per second.",
+        "Use managed identity to Foundry and disable key-based access where possible."
+      ],
+      "alternatives": [
+        { "name": "Azure Container Apps", "when": "You need scale to zero, sidecars or several services." },
+        { "name": "Foundry Agent Service", "when": "The orchestration is an agent and you would prefer not to host it." }
+      ],
+      "links": [
+        { "text": "Baseline Microsoft Foundry chat reference architecture", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-microsoft-foundry-chat" },
+        { "text": "Application platform for AI workloads", "url": "https://learn.microsoft.com/en-us/azure/well-architected/ai/application-platform" }
+      ],
+      "guide": "compute"
+    },
+    "r_container_apps": {
+      "type": "result",
+      "title": "Azure Container Apps on workload profiles",
+      "summary": "Run the orchestration API, tool servers and background jobs as container apps and jobs in a workload profiles environment with virtual network integration.",
+      "why": [
+        "Containers with scale to zero, revisions for canary rollout, jobs for long-running work and built-in service discovery.",
+        "Fits several small services such as an API, MCP tool servers and ingestion workers without running Kubernetes."
+      ],
+      "tradeoffs": [
+        "Less control than AKS over networking, node configuration and add-ons.",
+        "Cold starts after scale to zero affect first-request latency."
+      ],
+      "watch": [
+        "HTTP ingress has a documented request timeout of 240 seconds. Stream output and use jobs or queues for longer work.",
+        "Keep a minimum replica count for interactive paths.",
+        "Dynamic sessions provide isolated sandboxes if agents execute generated code."
+      ],
+      "alternatives": [
+        { "name": "App Service", "when": "A single web app with the simplest operations is enough." },
+        { "name": "AKS", "when": "You need platform-level control or already run a shared cluster." }
+      ],
+      "links": [
+        { "text": "Ingress in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview" },
+        { "text": "Workload profiles in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/workload-profiles-overview" }
+      ],
+      "guide": "containers"
+    },
+    "r_functions": {
+      "type": "result",
+      "title": "Azure Functions on Flex Consumption or Premium",
+      "summary": "Use Functions for event-driven pieces: document ingestion and chunking, queue-triggered model calls, scheduled evaluations and tool endpoints, with Durable Functions for multi-step flows.",
+      "why": [
+        "Triggers and bindings fit pipelines that react to blobs, queues and schedules.",
+        "Scales with events and bills for execution, which suits spiky ingestion and tool workloads."
+      ],
+      "tradeoffs": [
+        "Not a natural fit for long-lived streaming chat connections.",
+        "Cold starts on scale-out unless always-ready or prewarmed instances are configured."
+      ],
+      "watch": [
+        "An HTTP-triggered function must respond within 230 seconds regardless of the function timeout. Use queues or Durable Functions for long model calls.",
+        "Control concurrency so a burst of events does not exhaust model quota.",
+        "The legacy Linux Consumption plan has a retirement date. Use Flex Consumption for new work."
+      ],
+      "alternatives": [
+        { "name": "Container Apps jobs", "when": "Processing needs custom containers or runs for a long time." },
+        { "name": "Logic Apps", "when": "The flow is mostly connector-based integration with little code." }
+      ],
+      "links": [
+        { "text": "Azure Functions hosting options", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+      ],
+      "guide": "compute"
+    },
+    "r_aks_app": {
+      "type": "result",
+      "title": "AKS on the existing platform",
+      "summary": "Deploy the orchestration services to the organization's AKS platform, using its ingress, identity, policy and observability standards.",
+      "why": [
+        "An existing governed cluster and platform team make AKS the lowest marginal effort and the consistent choice.",
+        "Full control over networking, scaling, sidecars and co-location with other services."
+      ],
+      "tradeoffs": [
+        "Kubernetes operations, upgrades and security are yours. That is not justified for a single AI app on its own.",
+        "More moving parts to secure than a platform-as-a-service option."
+      ],
+      "watch": [
+        "Use workload identity for access to Foundry and data services.",
+        "Configure ingress timeouts and buffering for streaming responses.",
+        "If self-hosted models are added later, plan separate GPU node pools."
+      ],
+      "alternatives": [
+        { "name": "Azure Container Apps", "when": "There is no platform team or the cluster would exist only for this app." }
+      ],
+      "links": [
+        { "text": "Application platform for AI workloads", "url": "https://learn.microsoft.com/en-us/azure/well-architected/ai/application-platform" }
+      ],
+      "guide": "containers"
+    },
+    "r_managed_compute": {
+      "type": "result",
+      "title": "Foundry managed compute",
+      "summary": "Deploy the open model from the Foundry catalog to managed compute and call its endpoint from your application.",
+      "why": [
+        "Dedicated GPUs and a managed endpoint without building a serving stack.",
+        "Stays inside Foundry for access control, alongside your other model deployments."
+      ],
+      "tradeoffs": [
+        "Billed per hour while deployed, busy or idle.",
+        "No built-in content filtering, and less runtime control than your own cluster."
+      ],
+      "watch": [
+        "Two forms exist: an older hub-based one billed in VM core hours and a newer one on Foundry projects billed per accelerator. Verify status and which one your model needs.",
+        "GPU quota is separate and must be requested.",
+        "Add Azure AI Content Safety calls and your own evaluation for the open model."
+      ],
+      "alternatives": [
+        { "name": "Serverless API deployment", "when": "The same model is offered as a serverless API and dedicated compute is not required." },
+        { "name": "AKS with the AI toolchain operator", "when": "You need runtime control or want to share GPU nodes across models." }
+      ],
+      "links": [
+        { "text": "Managed compute overview", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/managed-compute-overview" },
+        { "text": "Deployment overview for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/concepts/deployments-overview" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_aca_gpu": {
+      "type": "result",
+      "title": "Azure Container Apps serverless GPUs",
+      "summary": "Serve the model in a container app on a consumption GPU workload profile (NVIDIA T4 or A100), scaling to zero between bursts.",
+      "why": [
+        "GPU inference with per-second billing and scale to zero, without managing GPU VMs or a cluster.",
+        "Fits bursty or intermittent inference that needs one GPU per replica."
+      ],
+      "tradeoffs": [
+        "One GPU container per app, with no multi-GPU or fractional GPU replicas.",
+        "Cold starts with large model images are slow."
+      ],
+      "watch": [
+        "Limited regions, especially for A100, and GPU quota is required.",
+        "Use registry artifact streaming or storage mounts to shorten cold starts, and keep a minimum replica for interactive use.",
+        "The platform updates GPU driver versions. Test images after updates."
+      ],
+      "alternatives": [
+        { "name": "AKS GPU node pools", "when": "Load is sustained, the model needs several GPUs, or you need newer GPU types." },
+        { "name": "Foundry managed compute", "when": "The model is in the catalog and a managed endpoint is acceptable." }
+      ],
+      "links": [
+        { "text": "Serverless GPUs in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/gpu-serverless-overview" }
+      ],
+      "guide": "containers"
+    },
+    "r_aks_gpu": {
+      "type": "result",
+      "title": "AKS with managed GPU node pools and the AI toolchain operator",
+      "summary": "Run model servers on AKS GPU node pools. Use AKS-managed GPU node pools for drivers and device plugins, and the AI toolchain operator add-on (KAITO) to provision nodes and serve open models with OpenAI-compatible endpoints.",
+      "why": [
+        "Sustained or multi-GPU serving needs control over node types, scheduling, autoscaling and bin-packing.",
+        "KAITO automates GPU node provisioning and model serving for supported open models."
+      ],
+      "tradeoffs": [
+        "You operate the cluster, GPU drivers lifecycle, model updates and capacity.",
+        "Idle GPU nodes are expensive. Utilization management becomes a standing task."
+      ],
+      "watch": [
+        "The KAITO add-on has limits on supported GPU types and operating systems. Check them against your model.",
+        "GPU VM quota and regional capacity decide what you can deploy. Request early.",
+        "Put a gateway in front for authentication, rate limiting and safety checks. Nothing is built in."
+      ],
+      "alternatives": [
+        { "name": "Container Apps serverless GPUs", "when": "Load is bursty and one T4 or A100 per replica is enough." },
+        { "name": "Foundry Models serverless API", "when": "A hosted model meets the requirement after all. This removes the GPU estate." }
+      ],
+      "links": [
+        { "text": "AI toolchain operator add-on for AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/ai-toolchain-operator" },
+        { "text": "Use GPUs on Azure Kubernetes Service", "url": "https://learn.microsoft.com/en-us/azure/aks/use-nvidia-gpu" }
+      ],
+      "guide": "containers"
+    },
+    "r_gpu_vm": {
+      "type": "result",
+      "title": "GPU virtual machines or scale sets",
+      "summary": "Use NC-family or ND-family GPU VMs, optionally orchestrated by Azure Batch or Azure CycleCloud, for training, HPC-style jobs or serving stacks that need specific SKUs and drivers.",
+      "why": [
+        "Full control of GPU model, drivers, interconnect and operating system.",
+        "Large training and tightly coupled jobs need ND-family sizes with high-speed interconnect that managed platforms may not expose."
+      ],
+      "tradeoffs": [
+        "Highest operational burden: patching, scaling, scheduling and security are all yours.",
+        "The Cloud Adoption Framework says infrastructure should not be the default approach for AI."
+      ],
+      "watch": [
+        "Quota and capacity for high-end GPU sizes need lead time, and older GPU series retire on published dates.",
+        "Deallocate when idle. GPU hours are billed whether or not the GPU is working.",
+        "Consider confidential GPU sizes if the workload needs a trusted execution environment."
+      ],
+      "alternatives": [
+        { "name": "Azure Machine Learning compute clusters", "when": "You want managed job scheduling, experiment tracking and autoscaling for training." },
+        { "name": "AKS GPU node pools", "when": "The workload is containerized inference." }
+      ],
+      "links": [
+        { "text": "Azure VM sizes overview", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/overview" },
+        { "text": "AI adoption strategy (Cloud Adoption Framework)", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai/strategy" }
+      ],
+      "guide": "compute"
+    },
+    "r_aml_online": {
+      "type": "result",
+      "title": "Azure Machine Learning managed online endpoint",
+      "summary": "Deploy the trained model to a managed online endpoint with blue-green deployments, autoscaling and a managed virtual network.",
+      "why": [
+        "Purpose-built for low-latency scoring of custom models from the model registry.",
+        "Traffic splitting between deployments supports safe rollout and rollback."
+      ],
+      "tradeoffs": [
+        "Billed for provisioned instances whether busy or idle.",
+        "Tied to the Azure Machine Learning workspace model and its tooling."
+      ],
+      "watch": [
+        "Use SDK and CLI v2. The v1 tooling is out of support.",
+        "Plan VM quota for parallel deployments during blue-green rollout.",
+        "Monitor data drift and model performance, not only endpoint health."
+      ],
+      "alternatives": [
+        { "name": "Kubernetes online endpoint on AKS", "when": "Policy requires inference on your own cluster." },
+        { "name": "Model packaged in Container Apps or AKS", "when": "The model is small and the team prefers standard application hosting." }
+      ],
+      "links": [
+        { "text": "Endpoints for inference in Azure Machine Learning", "url": "https://learn.microsoft.com/en-us/azure/machine-learning/concept-endpoints" },
+        { "text": "Baseline Azure Machine Learning inference architecture", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-azure-machine-learning-inference" }
+      ],
+      "guide": "ai-overview"
+    },
+    "r_aml_batch": {
+      "type": "result",
+      "title": "Azure Machine Learning batch endpoint",
+      "summary": "Score large datasets asynchronously with a batch endpoint on a compute cluster that scales to zero between runs.",
+      "why": [
+        "Designed for long-running scoring over files or tables, with parallelism managed for you.",
+        "Compute exists only for the run, which keeps cost proportional to work."
+      ],
+      "tradeoffs": [
+        "No real-time answers. Results arrive as output files or tables.",
+        "Job start time includes cluster spin-up."
+      ],
+      "watch": [
+        "Check quota for the cluster VM family before the first large run.",
+        "Make scoring idempotent so failed mini-batches can be retried.",
+        "Schedule and trigger from the data pipeline, and record model version with each output."
+      ],
+      "alternatives": [
+        { "name": "Fabric or Databricks batch scoring", "when": "The data and pipelines already run on that platform." },
+        { "name": "Managed online endpoint", "when": "Consumers need a per-request answer." }
+      ],
+      "links": [
+        { "text": "Endpoints for inference in Azure Machine Learning", "url": "https://learn.microsoft.com/en-us/azure/machine-learning/concept-endpoints" }
+      ],
+      "guide": "ai-overview"
+    }
+  },
+  "sources": [
+    { "text": "Application platform for AI workloads", "url": "https://learn.microsoft.com/en-us/azure/well-architected/ai/application-platform" },
+    { "text": "AI adoption strategy (Cloud Adoption Framework)", "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai/strategy" },
+    { "text": "Baseline Microsoft Foundry chat reference architecture", "url": "https://learn.microsoft.com/en-us/azure/architecture/ai-ml/architecture/baseline-microsoft-foundry-chat" },
+    { "text": "Serverless GPUs in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/gpu-serverless-overview" },
+    { "text": "AI toolchain operator add-on for AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/ai-toolchain-operator" }
+  ]
+}

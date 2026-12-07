@@ -1,0 +1,355 @@
+{
+  "id": "key-management",
+  "title": "Choose a key management approach",
+  "category": "security",
+  "summary": "Decide between platform-managed keys, customer-managed keys in Key Vault Standard or Premium, Managed HSM, Cloud HSM and Payment HSM.",
+  "intro": "Use this tree when a design proposes customer-managed keys or an HSM, or when a compliance requirement mentions key control. You need the exact wording of the requirement, what consumes the key (an Azure service or your own application) and who will operate the key store.",
+  "assumptions": [
+    "FIPS validation levels are quoted as documented on Microsoft Learn at the time of writing. Confirm them against the key management pages before citing them to an auditor.",
+    "Azure Dedicated HSM is not offered as a result because it is being retired and accepts no new customers.",
+    "Secrets and certificates always live in Key Vault, whichever key store is chosen."
+  ],
+  "start": "q_workload",
+  "nodes": {
+    "q_workload": {
+      "type": "question",
+      "text": "What consumes the keys?",
+      "help": "Azure services integrate with Key Vault and Managed HSM only. Applications that use native HSM interfaces need a different service.",
+      "options": [
+        { "label": "Azure service encryption at rest", "next": "q_cmk_required" },
+        { "label": "App using a native HSM interface", "next": "q_native_api" },
+        { "label": "Card payment processing", "next": "r_payment_hsm" },
+        { "label": "App secrets, certificates or REST crypto", "next": "q_app_hsm" }
+      ]
+    },
+    "q_cmk_required": {
+      "type": "question",
+      "text": "Does a written requirement call for customer control of encryption keys?",
+      "help": "Look for a regulation, contract clause or internal policy that names customer-managed keys, key revocation or key custody. A general wish for more security is not a requirement.",
+      "options": [
+        { "label": "Yes, a named requirement", "next": "q_single_tenant" },
+        { "label": "No", "next": "r_pmk" }
+      ]
+    },
+    "q_single_tenant": {
+      "type": "question",
+      "text": "Does the requirement demand a single-tenant HSM, customer custody of the HSM root, or key sovereignty?",
+      "help": "Key Vault is a multitenant service operated by Microsoft. Managed HSM gives a dedicated pool whose security domain only you hold.",
+      "options": [
+        { "label": "Yes", "next": "q_ext_key" },
+        { "label": "No", "next": "q_hsm_level" }
+      ]
+    },
+    "q_hsm_level": {
+      "type": "question",
+      "text": "Must the keys be HSM-protected, or is software protection acceptable?",
+      "help": "Key Vault Standard protects keys in software. Premium protects them in HSMs. Microsoft recommends Premium as the minimum for customer-managed keys.",
+      "options": [
+        { "label": "HSM-protected", "next": "r_kv_premium" },
+        { "label": "Software protection is acceptable", "next": "r_kv_standard" }
+      ]
+    },
+    "q_ext_key": {
+      "type": "question",
+      "text": "Must the key encryption key reside in an HSM that you operate outside Azure?",
+      "help": "This is the strictest sovereignty position. It makes every data operation depend on your own HSM and the connection to it.",
+      "options": [
+        { "label": "Yes, outside Azure", "next": "r_mhsm_ekm" },
+        { "label": "No, in Azure under our control", "next": "q_ops" }
+      ]
+    },
+    "q_ops": {
+      "type": "question",
+      "text": "Can the team take custody of the security domain and quorum keys and run HSM backup and recovery?",
+      "help": "Without the security domain and a quorum of its keys, a lost Managed HSM cannot be recovered by anyone. This needs named people, offline key storage and rehearsed procedures.",
+      "options": [
+        { "label": "Yes", "next": "q_mhsm_dr" },
+        { "label": "No, not yet", "next": "r_kv_premium" }
+      ]
+    },
+    "q_mhsm_dr": {
+      "type": "question",
+      "text": "Must keys stay available through a regional outage without a manual restore?",
+      "help": "Compare with the recovery objectives of the data stores the keys protect. A database that fails over in minutes cannot wait for a manual HSM rebuild.",
+      "options": [
+        { "label": "Yes, automatic regional resilience", "next": "r_managed_hsm_multiregion" },
+        { "label": "No, manual recovery is acceptable", "next": "r_managed_hsm" }
+      ]
+    },
+    "q_native_api": {
+      "type": "question",
+      "text": "What does the application need from the HSM?",
+      "help": "Check the vendor documentation for the required interface: PKCS#11, Java JCA or JCE, Windows CNG or KSP, or an OpenSSL engine.",
+      "options": [
+        { "label": "Full PKCS#11, JCE or CNG/KSP", "next": "r_cloud_hsm" },
+        { "label": "Only keyless TLS offload for F5 or NGINX", "next": "r_mhsm_tls_offload" }
+      ]
+    },
+    "q_app_hsm": {
+      "type": "question",
+      "text": "Do any of the application's keys need HSM protection?",
+      "help": "Signing keys, certificate authority keys and keys that wrap sensitive data usually do. Connection strings and API keys are secrets, not keys.",
+      "options": [
+        { "label": "Yes", "next": "r_kv_premium" },
+        { "label": "No, software keys and secrets only", "next": "r_kv_standard" }
+      ]
+    },
+    "r_pmk": {
+      "type": "result",
+      "title": "Platform-managed keys",
+      "summary": "Keep the default encryption at rest with platform-managed keys. Data is encrypted with the same algorithms, Microsoft rotates the keys and there is no key store for you to run.",
+      "why": [
+        "No requirement names customer control of keys.",
+        "Customer-managed keys add an availability dependency and operational work without improving confidentiality against outside attackers.",
+        "Engineering effort is better spent on identity-based access, network isolation and disabling key-based authentication."
+      ],
+      "tradeoffs": [
+        "You cannot revoke the key yourself to make data unreadable.",
+        "Does not satisfy mandates that say the customer must control the keys."
+      ],
+      "watch": [
+        "Record the decision and the reasoning, so that it is not reopened in every review.",
+        "Some services fix the encryption mode at creation. If a requirement may arrive later, check whether the service allows switching.",
+        "Use column or application-level encryption for the few fields that need protection from administrators."
+      ],
+      "alternatives": [
+        { "name": "Customer-managed keys in Key Vault Premium", "when": "A requirement for customer control appears, for a defined set of data stores." },
+        { "name": "Infrastructure (double) encryption", "when": "A requirement asks for two independent encryption layers. On storage accounts it must be chosen at creation." }
+      ],
+      "links": [
+        { "text": "Data encryption models", "url": "https://learn.microsoft.com/en-us/azure/security/fundamentals/encryption-models" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_kv_standard": {
+      "type": "result",
+      "title": "Azure Key Vault Standard",
+      "summary": "Use Key Vault Standard for secrets, certificates and software-protected keys, with one vault per application, environment and region.",
+      "why": [
+        "Nothing requires HSM-protected keys.",
+        "No fixed cost, automatic zone redundancy where available and replication to the paired region.",
+        "Full integration with Azure services, Key Vault references and the Secrets Store CSI Driver."
+      ],
+      "tradeoffs": [
+        "Keys are protected in software, documented at a lower FIPS level than HSM-protected keys.",
+        "Multitenant service operated by Microsoft."
+      ],
+      "watch": [
+        "Use Azure RBAC, not access policies.",
+        "Enable purge protection. It is not on by default.",
+        "Throttling limits apply per vault. Cache secrets and do not read the vault on every request.",
+        "Disable public network access and use a private endpoint for production."
+      ],
+      "alternatives": [
+        { "name": "Azure Key Vault Premium", "when": "Any key needs HSM protection, or the vault will hold customer-managed keys for Azure services." }
+      ],
+      "links": [
+        { "text": "Secure your Azure Key Vault", "url": "https://learn.microsoft.com/en-us/azure/key-vault/general/secure-key-vault" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_kv_premium": {
+      "type": "result",
+      "title": "Azure Key Vault Premium with HSM-protected keys",
+      "summary": "Use Key Vault Premium and create the keys as HSM-protected key types. This is Microsoft's recommended minimum for customer-managed keys and needs no HSM operations from you.",
+      "why": [
+        "HSM-protected keys with the same API, availability and DR model as Key Vault Standard.",
+        "Azure services integrate with it directly for customer-managed keys.",
+        "No fixed hourly cost and no security domain to safeguard."
+      ],
+      "tradeoffs": [
+        "Multitenant service. It does not meet single-tenant or customer-custody mandates.",
+        "A monthly charge per HSM-protected key, and lower transaction limits for HSM keys than for software keys."
+      ],
+      "watch": [
+        "The tier applies to the vault, but protection is per key. Create RSA-HSM or EC-HSM keys, or a software key in a Premium vault is still software-protected.",
+        "Enable soft delete and purge protection. Services refuse or fail customer-managed key setup without them.",
+        "Keep customer-managed keys in a vault separate from application secrets, with different administrators.",
+        "After a paired-region failover the vault is read-only. Wrap and unwrap continue, but rotation and new keys wait.",
+        "If you arrived here because the team cannot yet operate a Managed HSM, confirm with the auditor that a multitenant HSM is acceptable. If not, build that capability first."
+      ],
+      "alternatives": [
+        { "name": "Key Vault Managed HSM", "when": "The requirement names single tenancy, customer custody of the HSM root or key sovereignty." },
+        { "name": "Platform-managed keys", "when": "On inspection, no requirement for customer control exists." }
+      ],
+      "links": [
+        { "text": "How to choose the right key management solution", "url": "https://learn.microsoft.com/en-us/azure/security/fundamentals/key-management-choose" },
+        { "text": "About keys in Key Vault", "url": "https://learn.microsoft.com/en-us/azure/key-vault/keys/about-keys" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_managed_hsm": {
+      "type": "result",
+      "title": "Key Vault Managed HSM, single region with tested backup",
+      "summary": "Deploy a Managed HSM pool, hold the security domain offline under quorum, and take regular backups that you have restored at least once into another region.",
+      "why": [
+        "Single-tenant HSM pool with a customer-held security domain meets custody and sovereignty mandates.",
+        "Azure services use it for customer-managed keys through the same key API as Key Vault.",
+        "Manual recovery is acceptable for the workloads that depend on these keys."
+      ],
+      "tradeoffs": [
+        "Fixed hourly cost per pool whether used or not, including while soft-deleted.",
+        "Recovery from a regional loss is a manual rebuild, and the restored HSM has a new name and endpoint that every consuming service must be pointed at.",
+        "Stores keys only. A Key Vault is still needed for secrets and certificates."
+      ],
+      "watch": [
+        "Without the security domain and a quorum of its keys, recovery is impossible and Microsoft cannot help. Assign named custodians and store the keys offline.",
+        "Backups can only be restored to an HSM with the same security domain.",
+        "Data plane access uses the HSM's local RBAC. Azure control plane roles grant nothing.",
+        "Enable purge protection. It is not on by default.",
+        "Managed disks need the HSM in the same region as the disks."
+      ],
+      "alternatives": [
+        { "name": "Managed HSM with multi-region replication", "when": "Dependent data stores must survive a regional outage without manual key recovery." },
+        { "name": "Azure Key Vault Premium", "when": "The auditor accepts a multitenant HSM service." }
+      ],
+      "links": [
+        { "text": "What is Key Vault Managed HSM?", "url": "https://learn.microsoft.com/en-us/azure/key-vault/managed-hsm/overview" },
+        { "text": "Managed HSM disaster recovery", "url": "https://learn.microsoft.com/en-us/azure/key-vault/managed-hsm/disaster-recovery-guide" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_managed_hsm_multiregion": {
+      "type": "result",
+      "title": "Key Vault Managed HSM with multi-region replication",
+      "summary": "Deploy a Managed HSM pool and extend it to a second region. Both regions are active behind one endpoint, so key operations continue through a single-region outage.",
+      "why": [
+        "Key availability matches data stores that fail over automatically between regions.",
+        "Single-tenant, customer-held security domain as for any Managed HSM.",
+        "No change of HSM name or endpoint during a regional failure."
+      ],
+      "tradeoffs": [
+        "Roughly doubles the Managed HSM cost.",
+        "Only one additional region is supported, and not every region can be the extended region."
+      ],
+      "watch": [
+        "Writes take a few minutes to replicate between regions. Do not create a key and use it in the other region immediately.",
+        "Not supported together with external keys.",
+        "Security domain custody and backups are still required. Replication is not a backup.",
+        "Check the list of regions that cannot be extended regions before choosing the pair."
+      ],
+      "alternatives": [
+        { "name": "Managed HSM in a single region", "when": "Recovery time for dependent workloads allows a manual restore." },
+        { "name": "Azure Key Vault Premium", "when": "Single tenancy is not actually required. Key Vault replicates to the paired region automatically." }
+      ],
+      "links": [
+        { "text": "Managed HSM multi-region replication", "url": "https://learn.microsoft.com/en-us/azure/key-vault/managed-hsm/multi-region-replication" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_mhsm_ekm": {
+      "type": "result",
+      "title": "Managed HSM with external key management",
+      "summary": "Keep the key encryption key in an HSM you operate outside Azure and connect it to Managed HSM with external key management. Use only when a sovereignty mandate leaves no other option.",
+      "why": [
+        "The requirement says the key must never reside in the cloud provider's infrastructure.",
+        "Azure services still integrate through Managed HSM."
+      ],
+      "tradeoffs": [
+        "Every key operation depends on your external HSM and the network path to it. Its outage is a data outage in Azure.",
+        "The Managed HSM service level does not cover the end-to-end availability of external keys.",
+        "Highest operational burden of all options."
+      ],
+      "watch": [
+        "Microsoft describes this as a last-resort option. Challenge the requirement before accepting it.",
+        "Design the external HSM and its connectivity for higher availability than the workloads that depend on it.",
+        "Multi-region replication of Managed HSM is not supported with external keys.",
+        "Confirm which Azure services support external keys for the workload."
+      ],
+      "alternatives": [
+        { "name": "Key Vault Managed HSM", "when": "Customer custody inside Azure, with the security domain held by you, satisfies the regulator." },
+        { "name": "Microsoft Sovereign Cloud options", "when": "The underlying concern is operator access, which sovereign controls address more directly." }
+      ],
+      "links": [
+        { "text": "What is Key Vault Managed HSM?", "url": "https://learn.microsoft.com/en-us/azure/key-vault/managed-hsm/overview" },
+        { "text": "Microsoft Sovereign Cloud", "url": "https://learn.microsoft.com/en-us/azure/azure-sovereign-clouds/microsoft-sovereign-cloud" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_cloud_hsm": {
+      "type": "result",
+      "title": "Azure Cloud HSM",
+      "summary": "Deploy an Azure Cloud HSM cluster for applications that use PKCS#11, JCA or JCE, CNG or KSP, or OpenSSL: certificate authorities, code signing, database TDE on virtual machines and migrations from other HSMs.",
+      "why": [
+        "It is the only Azure service with full native HSM interfaces.",
+        "Single-tenant three-node cluster where Microsoft handles hardware availability and patching.",
+        "It is the named successor to Azure Dedicated HSM."
+      ],
+      "tradeoffs": [
+        "It does not integrate with Azure PaaS services for customer-managed keys.",
+        "You administer HSM users and keys with HSM credentials, not Microsoft Entra ID.",
+        "Fixed hourly cost per cluster from the moment it is provisioned."
+      ],
+      "watch": [
+        "Reachable only from your virtual network through a private endpoint. Plan connectivity for on-premises clients.",
+        "Cross-region DR is a customer-initiated backup and restore to a second cluster. Rehearse it.",
+        "There is a limit on key handles per cluster. Check it against the number of keys the application creates.",
+        "It is not a secret store or a certificate lifecycle service. Use Key Vault for those."
+      ],
+      "alternatives": [
+        { "name": "Key Vault Managed HSM", "when": "The consumer is an Azure service, or only TLS offload for F5 or NGINX is needed." },
+        { "name": "Azure Key Vault Premium", "when": "The application can call the Key Vault REST API or SDK instead of a native HSM interface." }
+      ],
+      "links": [
+        { "text": "What is Azure Cloud HSM?", "url": "https://learn.microsoft.com/en-us/azure/cloud-hsm/overview" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_mhsm_tls_offload": {
+      "type": "result",
+      "title": "Key Vault Managed HSM for keyless TLS offload",
+      "summary": "Keep TLS private keys in Managed HSM and let F5 or NGINX use them through the TLS offload library, so that keys never sit on the appliance.",
+      "why": [
+        "Managed HSM supports PKCS#11 specifically for TLS offload with F5 and NGINX.",
+        "The same HSM can also serve customer-managed keys for Azure services."
+      ],
+      "tradeoffs": [
+        "Fixed hourly cost for the pool.",
+        "Each TLS handshake depends on the HSM, which adds latency and a dependency on the request path."
+      ],
+      "watch": [
+        "This is not general PKCS#11 support. Other PKCS#11 applications need Azure Cloud HSM.",
+        "Security domain custody and backup duties apply as for any Managed HSM.",
+        "Check whether a managed service such as Application Gateway or Front Door with certificates from Key Vault removes the need for the appliance."
+      ],
+      "alternatives": [
+        { "name": "Azure Cloud HSM", "when": "Other native HSM interfaces are needed alongside TLS offload." },
+        { "name": "Key Vault certificates with a managed gateway", "when": "TLS can terminate on an Azure managed service." }
+      ],
+      "links": [
+        { "text": "How to choose the right key management solution", "url": "https://learn.microsoft.com/en-us/azure/security/fundamentals/key-management-choose" }
+      ],
+      "guide": "data-protection"
+    },
+    "r_payment_hsm": {
+      "type": "result",
+      "title": "Azure Payment HSM",
+      "summary": "Use Azure Payment HSM for payment cryptography such as PIN processing and EMV validation. It provides dedicated payment HSM devices that you administer.",
+      "why": [
+        "Payment applications need payment HSM command sets and certifications that general-purpose HSMs do not provide.",
+        "Single-tenant devices under your sole administrative control."
+      ],
+      "tradeoffs": [
+        "You are responsible for high availability and DR: at least two devices in a region, and further devices in a second region.",
+        "Fixed hourly cost per device and specialist skills to operate."
+      ],
+      "watch": [
+        "It does not integrate with Azure services and is not a general-purpose key store.",
+        "Production without a high-availability pair limits the support available.",
+        "A second-generation Payment HSM is in preview with a different operating model. Check its status before a new deployment."
+      ],
+      "alternatives": [
+        { "name": "Azure Cloud HSM", "when": "The application needs a general-purpose HSM interface, not payment commands." }
+      ],
+      "links": [
+        { "text": "What is Azure Payment HSM?", "url": "https://learn.microsoft.com/en-us/azure/payment-hsm/overview" }
+      ],
+      "guide": "data-protection"
+    }
+  },
+  "sources": [
+    { "text": "How to choose the right key management solution", "url": "https://learn.microsoft.com/en-us/azure/security/fundamentals/key-management-choose" },
+    { "text": "Key management in Azure", "url": "https://learn.microsoft.com/en-us/azure/security/fundamentals/key-management" },
+    { "text": "What is Azure Dedicated HSM? (retirement notice)", "url": "https://learn.microsoft.com/en-us/azure/dedicated-hsm/overview" }
+  ]
+}

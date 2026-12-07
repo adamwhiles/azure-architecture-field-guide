@@ -1,0 +1,300 @@
+{
+  "id": "cost-vs-reliability",
+  "title": "How much redundancy to buy",
+  "category": "cost",
+  "summary": "Match the redundancy level, and its cost multiple, to the criticality of the workload and the risk the business will accept.",
+  "intro": "Use this tree when a design proposes more, or less, redundancy than the workload seems to warrant. Each step up the ladder buys shorter recovery with standing cost and operational effort. You need the business impact of an outage, the recovery time objective (RTO) and the recovery point objective (RPO). Cost multiples are indicative field experience relative to one production footprint in one region without zone redundancy, not Microsoft figures, and vary with how much of the bill is data.",
+  "assumptions": [
+    "The region has availability zones. Where it does not, the zone-redundant results are not available and the regional options carry more weight.",
+    "Backups exist at every level. Redundancy does not protect against deletion, corruption or ransomware.",
+    "Multiples describe run cost only. Engineering, testing and operations effort rise with every step and are not included."
+  ],
+  "start": "q_impact",
+  "nodes": {
+    "q_impact": {
+      "type": "question",
+      "text": "What happens to the business if this workload is unavailable for a day?",
+      "help": "Use the agreed criticality tier if one exists. If nobody can answer, that is the first finding.",
+      "options": [
+        { "label": "Little: internal, dev/test, easily rerun", "next": "q_data_loss_low" },
+        { "label": "Real cost or disruption", "next": "q_region_need" },
+        { "label": "Severe: revenue, safety or regulatory", "next": "q_rto_tight" }
+      ]
+    },
+    "q_data_loss_low": {
+      "type": "question",
+      "text": "Can the data be recreated from another source, or does it need to be restored?",
+      "options": [
+        { "label": "Recreatable or no state", "next": "r_single_instance" },
+        { "label": "Needs restoring", "next": "r_single_plus_backup" }
+      ]
+    },
+    "q_region_need": {
+      "type": "question",
+      "text": "Must the workload keep running, or recover, if the whole region is lost?",
+      "help": "Zone failures are far more common than region failures. A regulator, a contract or the business owner decides whether region loss is in scope.",
+      "options": [
+        { "label": "No, surviving a zone failure is enough", "next": "r_zone_redundant" },
+        { "label": "Yes, recovery in hours to a day is fine", "next": "q_data_rpo" },
+        { "label": "Yes, within about an hour or less", "next": "q_rto_tight" }
+      ]
+    },
+    "q_data_rpo": {
+      "type": "question",
+      "text": "How much data can be lost in a regional disaster?",
+      "options": [
+        { "label": "Back to the last backup (hours)", "next": "r_zr_plus_geo_backup" },
+        { "label": "Minutes at most", "next": "r_zr_plus_data_replication" }
+      ]
+    },
+    "q_rto_tight": {
+      "type": "question",
+      "text": "How quickly must service resume after a regional failure?",
+      "help": "Be honest about detection and decision time. A manual failover decision alone often takes longer than the stated objective.",
+      "options": [
+        { "label": "Near zero: users should barely notice", "next": "q_writes" },
+        { "label": "Minutes to about an hour", "next": "q_budget" },
+        { "label": "Hours", "next": "q_data_rpo" }
+      ]
+    },
+    "q_budget": {
+      "type": "question",
+      "text": "Will the business fund a second region running at full size all the time?",
+      "help": "A reduced-size standby costs less but must scale out under failover load, which adds time and depends on capacity being available.",
+      "options": [
+        { "label": "No, a reduced-size standby", "next": "r_warm_standby" },
+        { "label": "Yes, full size", "next": "r_hot_standby" }
+      ]
+    },
+    "q_writes": {
+      "type": "question",
+      "text": "Can every region serve live traffic, with the application tolerating replication lag or write conflicts?",
+      "help": "Active-active needs stateless compute, data that replicates to all regions, and either a single write region with fast promotion or a conflict-tolerant data model.",
+      "options": [
+        { "label": "Yes", "next": "r_active_active" },
+        { "label": "No, one region must own writes and traffic", "next": "r_hot_standby" }
+      ]
+    },
+    "r_single_instance": {
+      "type": "result",
+      "title": "Single instance, single zone, redeploy from code",
+      "summary": "Run one copy with locally redundant storage and rebuild from infrastructure as code if it is lost. Cost multiple: 1, the baseline.",
+      "why": [
+        "An outage has little business impact and the data can be recreated",
+        "Every redundancy feature would cost more than the outage it prevents"
+      ],
+      "tradeoffs": [
+        "Any host, zone or region failure takes the workload down until it is redeployed",
+        "Planned platform maintenance causes downtime",
+        "Risk accepted: outage of hours to days, loss of all state"
+      ],
+      "watch": [
+        "Single-instance VMs and single-replica services have lower or no SLA. Check the SLA for the tier",
+        "The redeploy pipeline has to work. Test it",
+        "Make sure this really is non-critical. Internal tools often turn out to gate production operations"
+      ],
+      "alternatives": [
+        { "name": "Scale to zero or scheduled shutdown", "when": "Cost matters more than availability, which is likely at this tier." }
+      ],
+      "links": [
+        { "text": "Cost Optimization tradeoffs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/tradeoffs" }
+      ],
+      "guide": "reliability-fundamentals"
+    },
+    "r_single_plus_backup": {
+      "type": "result",
+      "title": "Single zone with tested backups",
+      "summary": "Run one copy and protect the data with scheduled backups kept in the same region, or zone-redundant backup storage where offered. Cost multiple: slightly above 1, driven by backup storage and retention.",
+      "why": [
+        "Downtime is tolerable but the data is not disposable",
+        "Backups also cover deletion and corruption, which redundancy does not"
+      ],
+      "tradeoffs": [
+        "Recovery means a restore, so RTO is hours and RPO is the backup interval",
+        "A regional disaster loses the backups too unless they are stored elsewhere",
+        "Risk accepted: zone or region outage causes downtime until service returns or a restore completes"
+      ],
+      "watch": [
+        "Measure a real restore. Restore time grows with data size",
+        "Long retention is the main cost driver. Set it from a stated requirement",
+        "Soft delete on backups is free for a limited period and billed beyond it"
+      ],
+      "alternatives": [
+        { "name": "Zone-redundant deployment", "when": "Downtime during a zone failure or maintenance is no longer acceptable." }
+      ],
+      "links": [
+        { "text": "Architecture strategies for disaster recovery", "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/disaster-recovery" }
+      ],
+      "guide": "backup-recovery"
+    },
+    "r_zone_redundant": {
+      "type": "result",
+      "title": "Zone-redundant in one region",
+      "summary": "Spread compute across availability zones and use zone-redundant data tiers, with backups in region. Cost multiple: about 1 to 1.5. Stateless compute that already runs several instances pays little extra, while database standbys and zone-redundant storage add real cost.",
+      "why": [
+        "Covers the most likely infrastructure failure, loss of a datacenter or zone, automatically",
+        "Data transfer between zones is not charged, so the extra cost is in instances and data tiers",
+        "No failover runbook for zone loss when the platform services are zone redundant"
+      ],
+      "tradeoffs": [
+        "A region-wide outage or a regional service failure takes the workload down",
+        "Some services need a higher tier or a minimum instance count for zone redundancy",
+        "Risk accepted: region loss means waiting for the region or an unplanned rebuild elsewhere"
+      ],
+      "watch": [
+        "Size for the loss of one zone. Two zones must carry peak load, which means running at roughly 150 percent of need across three zones",
+        "A zone-redundant database standby is typically billed as extra compute and storage",
+        "Check every dependency. One zonal component, such as a zonal NAT gateway or a single-instance cache, undoes the design",
+        "Zone redundancy can require a premium tier bought for that one feature. Confirm per service"
+      ],
+      "alternatives": [
+        { "name": "Add geo-redundant backups", "when": "Region loss must be recoverable, even slowly, for little extra cost." }
+      ],
+      "links": [
+        { "text": "What are Azure availability zones?", "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview" }
+      ],
+      "guide": "service-resiliency-matrix"
+    },
+    "r_zr_plus_geo_backup": {
+      "type": "result",
+      "title": "Zone-redundant plus backups in another region",
+      "summary": "Keep the zone-redundant deployment and add geo-redundant backups and infrastructure as code that can deploy to a second region. Cost multiple: about 1.1 to 1.2 on top of the zone-redundant level. This is the backup-and-restore or cold standby rung of the disaster recovery ladder.",
+      "why": [
+        "Region loss is survivable without paying for idle infrastructure",
+        "The added cost is backup storage and transfer, plus the discipline of keeping templates deployable"
+      ],
+      "tradeoffs": [
+        "RTO of many hours: deploy, restore, validate, switch traffic",
+        "RPO equals backup interval plus geo-replication lag",
+        "Risk accepted: capacity or quota may not be available in the second region on the day"
+      ],
+      "watch": [
+        "Geo-redundant storage is priced well above locally redundant storage, and replication generates inter-region transfer",
+        "Pipelines, container images, secrets and identity must not depend on the failed region",
+        "Request quota in the recovery region in advance and rehearse the rebuild"
+      ],
+      "alternatives": [
+        { "name": "Continuous data replication", "when": "Losing hours of data is not acceptable." }
+      ],
+      "links": [
+        { "text": "Architecture strategies for disaster recovery", "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/disaster-recovery" }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_zr_plus_data_replication": {
+      "type": "result",
+      "title": "Zone-redundant plus live data replica in a second region",
+      "summary": "Replicate data continuously to a second region and keep only the core there, with compute off or absent until needed. Cost multiple: about 1.2 to 1.5. This is the pilot light rung.",
+      "why": [
+        "Data loss is limited to replication lag, seconds to minutes",
+        "Compute, usually the larger share of an application bill, is not duplicated"
+      ],
+      "tradeoffs": [
+        "The data tier is paid for twice: a geo-replica is billed as another database or region",
+        "RTO is tens of minutes to hours while compute starts and scales",
+        "Risk accepted: compute capacity may be slow to obtain during a regional event"
+      ],
+      "watch": [
+        "A secondary database sized smaller than the primary may not carry production load after failover",
+        "Each added Cosmos DB region multiplies provisioned throughput",
+        "Replication is asynchronous in almost every cross-region case, so some loss is possible",
+        "Software Assurance can remove SQL license cost from a passive replica, but compute and storage are still billed"
+      ],
+      "alternatives": [
+        { "name": "Warm standby", "when": "The recovery time must come down to minutes." }
+      ],
+      "links": [
+        { "text": "Architecture strategies for disaster recovery", "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/disaster-recovery" }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_warm_standby": {
+      "type": "result",
+      "title": "Warm standby in a second region",
+      "summary": "Run a scaled-down but live copy in a second region with replicated data, and scale it out on failover. Cost multiple: about 1.5 to 1.8.",
+      "why": [
+        "Recovery in minutes to tens of minutes without funding two full footprints",
+        "The standby is running, so configuration drift and deployment problems show up before a disaster"
+      ],
+      "tradeoffs": [
+        "Scale-out under failover load takes time and needs capacity to be available",
+        "Every release must deploy to both regions",
+        "Risk accepted: degraded performance or partial outage while the standby scales"
+      ],
+      "watch": [
+        "Use on-demand capacity reservations if the scale-out must be guaranteed. They bill at the pay-as-you-go rate while held",
+        "Send real or synthetic traffic to the standby so that it is known to work",
+        "Global routing, such as Front Door, adds its own base fee and per-request charges",
+        "Reservations and savings plans at shared scope can cover the standby compute"
+      ],
+      "alternatives": [
+        { "name": "Hot standby", "when": "Scale-out time or capacity risk is unacceptable." },
+        { "name": "Active-active", "when": "You are paying for the second region anyway and the application can use it." }
+      ],
+      "links": [
+        { "text": "On-demand capacity reservation", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/capacity-reservation-overview" }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_hot_standby": {
+      "type": "result",
+      "title": "Hot standby: full-size passive region",
+      "summary": "Run a full-size copy in a second region that takes no production writes, and promote it on failure. Cost multiple: about 2.",
+      "why": [
+        "Recovery in minutes with no dependency on scaling out during the event",
+        "Works for applications that cannot run active in two regions"
+      ],
+      "tradeoffs": [
+        "Half the paid capacity serves no traffic most of the time",
+        "A standby that serves no real traffic drifts and hides faults",
+        "Risk accepted: failover is still a decision and a data promotion, with some data loss under asynchronous replication"
+      ],
+      "watch": [
+        "Microsoft's cost guidance is to prefer active-active over active-passive when the resources are already paid for",
+        "Use the passive region for read traffic, reporting or testing to get value from it",
+        "Rehearse failover and failback. Failback is usually harder"
+      ],
+      "alternatives": [
+        { "name": "Active-active with a single write region", "when": "Compute is stateless and reads can be served from both regions." }
+      ],
+      "links": [
+        { "text": "Cost Optimization design principles", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/principles" }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_active_active": {
+      "type": "result",
+      "title": "Active-active across regions",
+      "summary": "Serve traffic from two or more regions all the time, each with headroom to absorb the loss of another. Cost multiple: 2 or more, plus application work for data consistency.",
+      "why": [
+        "Region loss is handled by routing, with recovery in seconds for stateless paths",
+        "All paid capacity serves users, and users are served from the nearer region",
+        "The failover path is exercised constantly because it is the normal path"
+      ],
+      "tradeoffs": [
+        "Highest run cost and highest design complexity",
+        "Multi-region writes need conflict handling, or a single write region remains the weak point",
+        "Risk accepted: consistency anomalies, and faults that replicate to every region at once"
+      ],
+      "watch": [
+        "Two regions each sized for half the load do not survive losing one. Size each for the whole load or accept degraded service",
+        "Cosmos DB multi-region writes and extra regions multiply throughput cost",
+        "Inter-region replication and cross-region calls add data transfer charges",
+        "Deploy region by region so that one bad release does not take out both"
+      ],
+      "alternatives": [
+        { "name": "Deployment stamps per geography", "when": "Users and data can be partitioned by region, so each stamp owns its own data." }
+      ],
+      "links": [
+        { "text": "Architecture strategies for disaster recovery", "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/disaster-recovery" },
+        { "text": "Deployment Stamps pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/deployment-stamp" }
+      ],
+      "guide": "dr-strategies"
+    }
+  },
+  "sources": [
+    { "text": "Cost Optimization tradeoffs", "url": "https://learn.microsoft.com/en-us/azure/well-architected/cost-optimization/tradeoffs" },
+    { "text": "Architecture strategies for disaster recovery", "url": "https://learn.microsoft.com/en-us/azure/well-architected/reliability/disaster-recovery" },
+    { "text": "What are Azure availability zones?", "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview" }
+  ]
+}

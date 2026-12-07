@@ -1,0 +1,657 @@
+{
+  "id": "availability-design",
+  "title": "Choose an availability design",
+  "category": "reliability",
+  "summary": "Decide between single zone, zone-redundant, multi-region active-passive, active-active and mission-critical stamps.",
+  "intro": "Use this once the workload has an agreed SLO, RTO and RPO. It picks the redundancy posture for the workload as a whole. Individual services then need checking against the service resiliency matrix, because zone and region support differ by service and tier.",
+  "assumptions": [
+    "Targets have been agreed with the business. If not, run the workload criticality tree first.",
+    "Results describe the posture, not each service's settings.",
+    "Backup is needed under every result. Redundancy does not protect against deletion or corruption."
+  ],
+  "start": "q_zones",
+  "nodes": {
+    "q_zones": {
+      "type": "question",
+      "text": "Does the region you plan to deploy in have availability zones?",
+      "help": "Check the list of regions with availability zones, and that each service you need supports zones in that region.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_region_loss"
+        },
+        {
+          "label": "No",
+          "next": "q_nozone"
+        }
+      ]
+    },
+    "q_nozone": {
+      "type": "question",
+      "text": "The region has no availability zones. What flexibility do you have?",
+      "options": [
+        {
+          "label": "Can move to a region with zones",
+          "next": "q_region_loss"
+        },
+        {
+          "label": "Must stay, but can add a second region",
+          "next": "r_nozone_two_regions"
+        },
+        {
+          "label": "Must stay in this region only",
+          "next": "r_nozone_single"
+        }
+      ]
+    },
+    "q_region_loss": {
+      "type": "question",
+      "text": "If the whole region is lost, must the workload be running again within a defined RTO, or is restoring later acceptable?",
+      "help": "Region-wide outages are rare. Zones do not protect against them, or against a regional control plane problem.",
+      "options": [
+        {
+          "label": "Restore later is acceptable",
+          "next": "q_prod"
+        },
+        {
+          "label": "Must recover within an RTO",
+          "next": "q_residency"
+        }
+      ]
+    },
+    "q_prod": {
+      "type": "question",
+      "text": "Is this a production workload with an SLO of 99.9% or higher?",
+      "options": [
+        {
+          "label": "No: non-production or lower SLO",
+          "next": "r_single_zone"
+        },
+        {
+          "label": "Yes",
+          "next": "q_latency"
+        }
+      ]
+    },
+    "q_latency": {
+      "type": "question",
+      "text": "Have you measured that cross-zone latency between tiers breaks a performance requirement?",
+      "help": "Microsoft targets inter-zone round-trip latency under about 2 milliseconds. Most workloads do not notice it. Pin to a zone only on evidence.",
+      "options": [
+        {
+          "label": "Yes, measured",
+          "next": "r_zonal_pinned_pair"
+        },
+        {
+          "label": "No, or not measured",
+          "next": "r_zone_redundant_backup"
+        }
+      ]
+    },
+    "q_residency": {
+      "type": "question",
+      "text": "Is there a second region that meets data residency rules and offers the services, sizes and quota you need?",
+      "help": "The second region does not have to be the paired region. Most services replicate to any region.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_rto"
+        },
+        {
+          "label": "No",
+          "next": "r_in_region_only"
+        }
+      ]
+    },
+    "q_rto": {
+      "type": "question",
+      "text": "What RTO applies to a regional outage?",
+      "options": [
+        {
+          "label": "Hours",
+          "next": "r_zr_plus_dr_region"
+        },
+        {
+          "label": "Minutes",
+          "next": "r_active_passive_warm"
+        },
+        {
+          "label": "Seconds: no human in the loop",
+          "next": "q_data"
+        }
+      ]
+    },
+    "q_data": {
+      "type": "question",
+      "text": "Can the data tier accept writes in more than one region, with conflicts tolerated or avoided by partitioning?",
+      "help": "Multi-region write trades write failover for conflict resolution. Last writer wins silently discards one of two concurrent updates.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_maturity"
+        },
+        {
+          "label": "No: single writer or strong consistency",
+          "next": "r_active_active_single_write"
+        }
+      ]
+    },
+    "q_maturity": {
+      "type": "question",
+      "text": "Does the team already run fully automated deployments, a health model and 24x7 on-call?",
+      "help": "Microsoft says mission-critical workloads need a high degree of engineering rigor and maturity. Complexity a team cannot operate lowers reliability.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_budget"
+        },
+        {
+          "label": "Not yet",
+          "next": "r_active_passive_warm"
+        }
+      ]
+    },
+    "q_budget": {
+      "type": "question",
+      "text": "Has the business accepted full capacity in every region, plus temporary duplicate stamps during releases?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_mission_critical"
+        },
+        {
+          "label": "No",
+          "next": "r_active_active_multi_write"
+        }
+      ]
+    },
+    "r_single_zone": {
+      "type": "result",
+      "title": "Single region, minimum redundancy",
+      "summary": "Deploy in one region with the service's default redundancy, using zone-redundant options where they are free or automatic. Recover from backup. Suits non-production and Tier 3 workloads.",
+      "why": [
+        "The SLO does not need zone resilience and restoring later is acceptable.",
+        "It is the lowest cost and the simplest to operate."
+      ],
+      "tradeoffs": [
+        "A zone or datacenter outage can take the workload down until it recovers or you restore.",
+        "Nonzonal resources can be placed in any zone, so you cannot predict the impact of a zone failure."
+      ],
+      "watch": [
+        "Microsoft advises against nonzonal deployments for production in regions that have zones.",
+        "Several services are now zone-redundant automatically at no cost. Take that where offered.",
+        "Keep backups in another region if the data matters."
+      ],
+      "alternatives": [
+        {
+          "name": "Zone-redundant with cross-region backup",
+          "when": "The workload is production, or the cost of a zone outage exceeds the small premium for zone redundancy."
+        }
+      ],
+      "links": [
+        {
+          "text": "What are availability zones?",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+        },
+        {
+          "text": "Zonal resources and zone resiliency",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-zonal-resource-resiliency"
+        },
+        {
+          "text": "Azure reliability guides by service",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/overview-reliability-guidance"
+        }
+      ],
+      "guide": "reliability-fundamentals"
+    },
+    "r_zone_redundant_backup": {
+      "type": "result",
+      "title": "Zone-redundant in one region, with cross-region backup",
+      "summary": "Make every tier zone-redundant, run at least two instances of each tier, and keep backups in or replicated to another region. This is the default for production and what Microsoft suggests when unsure.",
+      "why": [
+        "It handles the common failures, including the loss of a zone, automatically and without data loss for synchronous tiers.",
+        "Operational overhead is low because Microsoft handles zone failover for zone-redundant resources.",
+        "Cross-region backup covers the rare regional loss at low cost, with an RTO of hours or more."
+      ],
+      "tradeoffs": [
+        "A regional outage means downtime until the region recovers or you rebuild elsewhere.",
+        "Zone redundancy is often opt-in, tier-gated and sometimes fixed at creation, and some tiers charge more for it."
+      ],
+      "watch": [
+        "Check every resource in the critical path. One zonal or locally redundant data store undoes the rest.",
+        "Size for the loss of a zone: capacity for extra instances is not guaranteed during a zone outage.",
+        "Check instance counts and autoscale minimums. One instance is in one zone.",
+        "Confirm that backup redundancy was set correctly at creation where it cannot be changed."
+      ],
+      "alternatives": [
+        {
+          "name": "Zone-redundant primary with a recovery region",
+          "when": "The business sets an RTO for regional loss that a rebuild from backup cannot meet."
+        },
+        {
+          "name": "Zone-pinned pairs",
+          "when": "Measured cross-zone latency breaks a requirement."
+        }
+      ],
+      "links": [
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        },
+        {
+          "text": "What are availability zones?",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+        },
+        {
+          "text": "Azure reliability guides by service",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/overview-reliability-guidance"
+        }
+      ],
+      "guide": "service-resiliency-matrix"
+    },
+    "r_zonal_pinned_pair": {
+      "type": "result",
+      "title": "Zone-pinned deployments in two or more zones",
+      "summary": "Pin each complete copy of the latency-sensitive tiers to one zone, deploy a copy in at least two zones, and replicate and route between them yourself. Keep everything else zone-redundant.",
+      "why": [
+        "Co-locating chatty tiers in one zone gives the lowest latency.",
+        "Copies in separate zones restore zone resilience that a single pinned deployment lacks."
+      ],
+      "tradeoffs": [
+        "During a zone outage, failover is your responsibility, not Microsoft's.",
+        "Microsoft rates this approach as high operational requirements.",
+        "You manage data replication between the zonal copies."
+      ],
+      "watch": [
+        "Logical zone numbers map to different physical zones in different subscriptions. Check the mapping when components span subscriptions.",
+        "A zonal disk cannot attach to a virtual machine in another zone.",
+        "Test zone failover with a zone-down fault in Azure Chaos Studio."
+      ],
+      "alternatives": [
+        {
+          "name": "Zone-redundant with cross-region backup",
+          "when": "Latency testing shows the cross-zone hop is acceptable, which is the usual outcome."
+        }
+      ],
+      "links": [
+        {
+          "text": "Zonal resources and zone resiliency",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-zonal-resource-resiliency"
+        },
+        {
+          "text": "What are availability zones?",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+        },
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        }
+      ],
+      "guide": "reliability-fundamentals"
+    },
+    "r_in_region_only": {
+      "type": "result",
+      "title": "In-region resilience only, with documented regional risk",
+      "summary": "Use zone redundancy throughout, keep backups within the allowed boundary, and plan to restore after the region recovers. Record the residual risk of a regional outage and have the business accept it.",
+      "why": [
+        "No second region meets residency or service requirements, so cross-region failover is not available.",
+        "Microsoft describes zones plus in-region backup, with restore after regional recovery, as a valid pattern for residency-bound workloads."
+      ],
+      "tradeoffs": [
+        "A region-wide outage means downtime for as long as it lasts.",
+        "Recovery objectives must be set to reflect that, which the business may not like."
+      ],
+      "watch": [
+        "Geo-redundant storage and backup vaults replicate to the paired region. Check that the pair is inside the allowed boundary before using them.",
+        "Use zone-redundant backup vaults and storage as the minimum.",
+        "Consider Site Recovery zone-to-zone for virtual machines.",
+        "Revisit when a second in-boundary region or a hybrid option becomes available."
+      ],
+      "alternatives": [
+        {
+          "name": "Zone-redundant primary with a recovery region",
+          "when": "A compliant second region exists after all, for example a restricted paired region intended for DR."
+        }
+      ],
+      "links": [
+        {
+          "text": "Business continuity, high availability, and disaster recovery",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-business-continuity-high-availability-disaster-recovery"
+        },
+        {
+          "text": "Region pairs and nonpaired regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-paired"
+        },
+        {
+          "text": "What are availability zones?",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_zr_plus_dr_region": {
+      "type": "result",
+      "title": "Zone-redundant primary with a cold or pilot-light recovery region",
+      "summary": "Run zone-redundant in the primary region. In a second region keep replicated data or geo-redundant backups, the network, identity, secrets and registry, and deploy compute from code at failover. Use the DR strategy tree to choose between cold and pilot light.",
+      "why": [
+        "An RTO of hours does not justify running a second copy of compute.",
+        "Zone redundancy covers the frequent failures. The second region covers the rare one."
+      ],
+      "tradeoffs": [
+        "Recovery depends on deployment automation that works without the primary region and on capacity being available.",
+        "Standing cost for the data replica and the dormant network landing zone."
+      ],
+      "watch": [
+        "On-demand capacity is not guaranteed in a regional outage. Raise quota in advance and consider capacity reservations for virtual machines.",
+        "Prove the full deployment into the second region and time it.",
+        "Failover of the data tier is customer-initiated for most services."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-passive with warm standby",
+          "when": "The RTO is minutes, not hours."
+        },
+        {
+          "name": "Zone-redundant with cross-region backup",
+          "when": "The business accepts restoring later with no stated RTO."
+        }
+      ],
+      "links": [
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        },
+        {
+          "text": "Azure services that support multiple regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-multiregion-support"
+        },
+        {
+          "text": "On-demand capacity reservation",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/capacity-reservation-overview"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_active_passive_warm": {
+      "type": "result",
+      "title": "Multi-region active-passive with a warm standby",
+      "summary": "Run zone-redundant in the primary region and keep a complete, scaled-down, running copy in a second region behind a global router. Replicate data asynchronously. Automate the failover steps and keep the decision with a named owner.",
+      "why": [
+        "An RTO of minutes needs resources that are already running, not created during the outage.",
+        "A single write region keeps the data model simple.",
+        "It is within reach of a team that is still building automation maturity."
+      ],
+      "tradeoffs": [
+        "Roughly one and a half to two times the single-region cost.",
+        "Asynchronous replication means some data loss in a forced failover.",
+        "The standby is only proven by drills, because it does not take production traffic."
+      ],
+      "watch": [
+        "Size the standby data tier to match the primary, and make sure compute can scale within the RTO.",
+        "Health probes must test a real dependency path.",
+        "Check shared dependencies in the second region: hub, firewall, DNS, key vault, registry, pipelines, monitoring.",
+        "Plan and test failback."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-active with a single write region",
+          "when": "The application can serve reads from both regions, so the second region earns its cost and is tested by real traffic."
+        },
+        {
+          "name": "Hot standby",
+          "when": "Scale-out cannot complete inside the RTO."
+        }
+      ],
+      "links": [
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        },
+        {
+          "text": "Failover and failback",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-failover-failback"
+        },
+        {
+          "text": "Multi-region App Service approaches",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/web-apps/guides/multi-region-app-service/multi-region-app-service"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_active_active_single_write": {
+      "type": "result",
+      "title": "Multi-region active-active with a single write region",
+      "summary": "Serve traffic from two or more zone-redundant regions behind a global router. Keep one writable data region with readable replicas elsewhere, and automate promotion of the write role.",
+      "why": [
+        "Stateless tiers and reads survive a regional loss in seconds with no human action.",
+        "A single writer avoids conflict resolution and keeps strong transactional semantics.",
+        "Every region is exercised by real traffic, so the standby is never stale."
+      ],
+      "tradeoffs": [
+        "Writes still depend on a failover, which takes seconds to minutes and may lose the unreplicated tail.",
+        "At least double the cost, with headroom so one region can carry the load.",
+        "The application must tolerate replica lag on reads and cross-region latency on writes."
+      ],
+      "watch": [
+        "Decide who or what promotes the write region, and test it. For Azure SQL, Microsoft recommends the customer-managed failover policy.",
+        "For zero data loss across regions you need synchronous or strongly consistent replication, with its latency cost.",
+        "Externalize session state. Check caches and background jobs for single-region assumptions."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-active with multi-region write",
+          "when": "The data model tolerates conflicts and the write RTO must also be near zero."
+        },
+        {
+          "name": "Active-passive with a warm standby",
+          "when": "The application cannot run in two regions at once."
+        }
+      ],
+      "links": [
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        },
+        {
+          "text": "Azure services that support multiple regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-multiregion-support"
+        },
+        {
+          "text": "Failover and failback",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-failover-failback"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_active_active_multi_write": {
+      "type": "result",
+      "title": "Multi-region active-active with multi-region write",
+      "summary": "Serve reads and writes from every region, using a data service built for it such as Azure Cosmos DB with multiple write regions. Size regions to share load, and accept degraded capacity or fast scale-out if one is lost.",
+      "why": [
+        "No write failover is needed, so a regional loss is handled by routing alone.",
+        "The data model tolerates or avoids conflicts."
+      ],
+      "tradeoffs": [
+        "Conflict resolution can discard business data if the policy is wrong.",
+        "Strong consistency is not available with multiple write regions in Cosmos DB.",
+        "Without full spare capacity, losing a region means degraded service until scale-out completes."
+      ],
+      "watch": [
+        "Partition writes by region or tenant where possible, so that conflicts are rare.",
+        "Make every operation idempotent.",
+        "Decide whether each region is sized for its own share or to absorb another's."
+      ],
+      "alternatives": [
+        {
+          "name": "Mission-critical stamps",
+          "when": "The business funds full capacity in each region and zero-downtime releases."
+        },
+        {
+          "name": "Active-active with a single write region",
+          "when": "Conflicts are not acceptable for this data."
+        }
+      ],
+      "links": [
+        {
+          "text": "Conflict resolution in Azure Cosmos DB",
+          "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/conflict-resolution-policies"
+        },
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        },
+        {
+          "text": "Deployment Stamps pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/deployment-stamp"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_mission_critical": {
+      "type": "result",
+      "title": "Mission-critical: active-active deployment stamps",
+      "summary": "Follow the Well-Architected mission-critical pattern: global resources, independent zone-redundant regional stamps that each absorb another's load, a health model that drives routing, and releases that replace whole stamps with no downtime.",
+      "why": [
+        "The RTO leaves no time for people, the data tier works across regions, and the team and budget are in place.",
+        "Stamps contain the blast radius of faults and bad releases.",
+        "Microsoft's guidance for mission-critical workloads is to use both multiple zones and multiple regions."
+      ],
+      "tradeoffs": [
+        "More than double the infrastructure cost, plus duplicate stamps during releases.",
+        "Significant application and pipeline engineering, and sustained operational rigor.",
+        "The global entry point and any shared platform service become the limiting factors."
+      ],
+      "watch": [
+        "Stamps must not depend on each other or on a single regional shared service.",
+        "Consider an alternate ingress path if the global router is a single point of failure for the SLO.",
+        "Test continuously with fault injection, and run regional failover in production.",
+        "Microsoft cautions against this pattern without strong requirements. Recheck the business case yearly."
+      ],
+      "alternatives": [
+        {
+          "name": "Active-active with multi-region write",
+          "when": "The requirement is real but ephemeral stamps and full spare capacity are not funded."
+        }
+      ],
+      "links": [
+        {
+          "text": "Mission-critical workloads",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/"
+        },
+        {
+          "text": "Architecture pattern for mission-critical workloads",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/mission-critical-architecture-pattern"
+        },
+        {
+          "text": "Deployment Stamps pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/deployment-stamp"
+        }
+      ],
+      "guide": "reliability-fundamentals"
+    },
+    "r_nozone_two_regions": {
+      "type": "result",
+      "title": "Region without zones: in-region redundancy plus a second region",
+      "summary": "Use the best in-region redundancy available (multiple instances, availability sets for virtual machines, locally redundant platform tiers) and add a second region to cover datacenter-level failures as well as regional ones.",
+      "why": [
+        "Without zones, a datacenter-level event can take out the whole regional deployment.",
+        "A second region is the only way to get resilience beyond a single datacenter here."
+      ],
+      "tradeoffs": [
+        "You take on cross-region replication and failover for failures that zones would have handled automatically.",
+        "Higher cost and operational load than a zone-redundant single region."
+      ],
+      "watch": [
+        "Choose the second region for zones, service availability and latency. It does not have to be the pair.",
+        "Decide the DR strategy for the second region with the DR strategy tree.",
+        "Zone support is still being added to regions. Recheck periodically."
+      ],
+      "alternatives": [
+        {
+          "name": "Move to a region with zones",
+          "when": "Residency and latency allow it. It is simpler and usually cheaper."
+        }
+      ],
+      "links": [
+        {
+          "text": "Region pairs and nonpaired regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-paired"
+        },
+        {
+          "text": "What are availability zones?",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+        },
+        {
+          "text": "Using availability zones and regions",
+          "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+        }
+      ],
+      "guide": "dr-strategies"
+    },
+    "r_nozone_single": {
+      "type": "result",
+      "title": "Region without zones, single region: local redundancy and backup",
+      "summary": "Use multiple instances and availability sets, the highest in-region redundancy each service offers, and backups stored as far from the primary copy as the rules allow. Record the datacenter and region risk for the business to accept.",
+      "why": [
+        "No zones and no second region leaves local redundancy as the only availability control.",
+        "Backup is the only recovery path from a datacenter-level loss."
+      ],
+      "tradeoffs": [
+        "A datacenter or regional outage means downtime until it recovers.",
+        "SLOs above what local redundancy supports cannot be promised."
+      ],
+      "watch": [
+        "Check which SLA conditions the configuration actually meets.",
+        "Geo-redundant backup goes to the paired region. Confirm whether that is permitted.",
+        "State the realistic RTO for a regional event in the risk record."
+      ],
+      "alternatives": [
+        {
+          "name": "Region without zones plus a second region",
+          "when": "Any compliant second region exists."
+        }
+      ],
+      "links": [
+        {
+          "text": "What are availability zones?",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+        },
+        {
+          "text": "Region pairs and nonpaired regions",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-paired"
+        },
+        {
+          "text": "Business continuity, high availability, and disaster recovery",
+          "url": "https://learn.microsoft.com/en-us/azure/reliability/concept-business-continuity-high-availability-disaster-recovery"
+        }
+      ],
+      "guide": "reliability-fundamentals"
+    }
+  },
+  "sources": [
+    {
+      "text": "Using availability zones and regions",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/design-guides/regions-availability-zones"
+    },
+    {
+      "text": "What are availability zones?",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-overview"
+    },
+    {
+      "text": "Zonal resources and zone resiliency",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/availability-zones-zonal-resource-resiliency"
+    },
+    {
+      "text": "Region pairs and nonpaired regions",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/regions-paired"
+    },
+    {
+      "text": "Mission-critical workloads",
+      "url": "https://learn.microsoft.com/en-us/azure/well-architected/mission-critical/"
+    },
+    {
+      "text": "Azure reliability guides by service",
+      "url": "https://learn.microsoft.com/en-us/azure/reliability/overview-reliability-guidance"
+    }
+  ]
+}

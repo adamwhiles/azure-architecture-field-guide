@@ -1,0 +1,390 @@
+{
+  "id": "ai-deployment-type",
+  "title": "Choose a Foundry Models deployment type",
+  "category": "ai",
+  "summary": "Global, Data Zone or regional processing, combined with Standard, Provisioned or Batch billing, and the spillover or fallback pairing that goes with it.",
+  "intro": "Use this tree once you know the model. It applies to serverless API deployments in Microsoft Foundry, mainly Azure OpenAI models. Answer from written requirements: where prompts and responses may be processed, whether a user is waiting, and how predictable the volume is. Data stored at rest stays in the Azure geography of the Foundry resource for every deployment type, so the choice is about processing location, latency consistency and billing.",
+  "assumptions": [
+    "The model supports the deployment type in your region or data zone. Not every model supports every type, and regional types receive new models last.",
+    "Provisioned options assume quota and regional capacity can be obtained. Confirm by deploying before buying a reservation.",
+    "Models from other providers support fewer types: usually Global Standard, sometimes Data Zone Standard or provisioned, and no batch or spillover at the time of writing."
+  ],
+  "start": "q_purpose",
+  "nodes": {
+    "q_purpose": {
+      "type": "question",
+      "text": "What are you deploying?",
+      "options": [
+        { "label": "A base or fine-tuned model for real use", "next": "q_boundary" },
+        { "label": "A fine-tuned model, only to evaluate it", "next": "r_developer" }
+      ]
+    },
+    "q_boundary": {
+      "type": "question",
+      "text": "Where may prompts and responses be processed?",
+      "help": "Ask the compliance owner for the requirement in writing. Storage at rest is not affected by this choice.",
+      "options": [
+        { "label": "Anywhere", "next": "q_mode_global" },
+        { "label": "Within a data zone (US or EU)", "next": "q_mode_zone" },
+        { "label": "Within one Azure geography", "next": "q_mode_regional" }
+      ]
+    },
+    "q_mode_global": {
+      "type": "question",
+      "text": "Is a user or system waiting for each response?",
+      "options": [
+        { "label": "Yes, real time", "next": "q_shape_global" },
+        { "label": "No, results within about a day are fine", "next": "r_global_batch" },
+        { "label": "No, but calls must stay synchronous", "next": "r_global_flex" }
+      ]
+    },
+    "q_shape_global": {
+      "type": "question",
+      "text": "What do volume, latency needs and budget commitment look like?",
+      "help": "Provisioned capacity bills every hour whether used or not. Priority processing costs more per token with no commitment.",
+      "options": [
+        { "label": "Steady high volume, consistent latency, can commit", "next": "r_global_provisioned" },
+        { "label": "Latency-sensitive but spiky, or no commitment", "next": "r_global_priority" },
+        { "label": "Variable or low volume, some variance is fine", "next": "r_global_standard" }
+      ]
+    },
+    "q_mode_zone": {
+      "type": "question",
+      "text": "Is a user or system waiting for each response?",
+      "options": [
+        { "label": "Yes, real time", "next": "q_shape_zone" },
+        { "label": "No, results within about a day are fine", "next": "r_zone_batch" }
+      ]
+    },
+    "q_shape_zone": {
+      "type": "question",
+      "text": "Is volume high and predictable, with a need for consistent latency and budget to commit?",
+      "options": [
+        { "label": "Yes", "next": "r_zone_provisioned" },
+        { "label": "No, variable or low volume", "next": "r_zone_standard" }
+      ]
+    },
+    "q_mode_regional": {
+      "type": "question",
+      "text": "Is a user or system waiting for each response?",
+      "options": [
+        { "label": "Yes, real time", "next": "q_shape_regional" },
+        { "label": "No, it is offline bulk work", "next": "q_offline_regional" }
+      ]
+    },
+    "q_shape_regional": {
+      "type": "question",
+      "text": "Is volume high and predictable, with a need for consistent latency and budget to commit?",
+      "options": [
+        { "label": "Yes", "next": "r_regional_provisioned" },
+        { "label": "No, variable or low volume", "next": "r_regional_standard" }
+      ]
+    },
+    "q_offline_regional": {
+      "type": "question",
+      "text": "There is no regional batch type. Is data-zone processing acceptable for the offline job?",
+      "help": "Some organizations accept zone-level processing for non-interactive jobs on less sensitive data. Get that decision in writing.",
+      "options": [
+        { "label": "Yes, for this job", "next": "r_zone_batch" },
+        { "label": "No, it must stay in the geography", "next": "r_regional_standard" }
+      ]
+    },
+    "r_developer": {
+      "type": "result",
+      "title": "Developer deployment",
+      "summary": "Use the Developer type to test a fine-tuned model cheaply, then redeploy on a production type once it passes evaluation.",
+      "why": [
+        "It is designed for fine-tuned model evaluation and has no hosting fee.",
+        "It keeps evaluation spend separate from production deployments."
+      ],
+      "tradeoffs": [
+        "No SLA and no data residency guarantee. Deployments are deleted after 24 hours."
+      ],
+      "watch": [
+        "Never route production traffic to it.",
+        "Use evaluation data that is acceptable to process in any Azure region."
+      ],
+      "alternatives": [
+        { "name": "Standard deployment of the fine-tuned model", "when": "Evaluation data must stay in a geography, or tests run longer than a day." }
+      ],
+      "links": [
+        { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+        { "text": "Training and fine-tuning in Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/fine-tuning/overview" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_global_standard": {
+      "type": "result",
+      "title": "Global Standard, with a second deployment as fallback",
+      "summary": "Deploy Global Standard and add a second deployment in another region behind a gateway for throttling and outage fallback.",
+      "why": [
+        "Microsoft's recommended starting point: new models arrive here first, with the highest default quota and the lowest price.",
+        "Pay per token suits variable or low volume, with no commitment."
+      ],
+      "tradeoffs": [
+        "Prompts and responses can be processed in any Azure region where the model is deployed.",
+        "Latency is best effort, and variance grows at high sustained volume."
+      ],
+      "watch": [
+        "An interruption in the region of the Foundry resource affects traffic routed through it. Global routing is not disaster recovery.",
+        "Handle HTTP 429 with backoff and gateway failover. Rate limits are evaluated over windows of seconds.",
+        "Pin the model version and set the upgrade option deliberately."
+      ],
+      "alternatives": [
+        { "name": "Global Standard with priority processing", "when": "Latency complaints appear but volume does not justify provisioned capacity." },
+        { "name": "Global Provisioned with spillover", "when": "Usage passes the per-model usage tier or volume becomes steady." }
+      ],
+      "links": [
+        { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+        { "text": "Quotas and limits", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/quotas-limits" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_global_priority": {
+      "type": "result",
+      "title": "Global Standard with priority processing",
+      "summary": "Deploy Global Standard and enable the priority service tier for latency-sensitive requests, keeping the default tier for the rest.",
+      "why": [
+        "Gives a per-model latency target on pay-per-token billing, with no reservation.",
+        "Can be set per deployment or per request, so only the traffic that needs it pays the premium."
+      ],
+      "tradeoffs": [
+        "Higher per-token rate than standard processing.",
+        "A target, not reserved capacity: requests can be downgraded to standard processing when you ramp quickly or at peak demand."
+      ],
+      "watch": [
+        "Supported on selected models only, and it uses the same quota as standard processing.",
+        "Monitor the service tier returned in responses to see how often requests are downgraded.",
+        "If you often hit the ramp limit, Microsoft suggests adding provisioned capacity."
+      ],
+      "alternatives": [
+        { "name": "Global Provisioned with spillover", "when": "Volume is steady enough to size, or you need guaranteed throughput." },
+        { "name": "Plain Global Standard", "when": "Latency variance is acceptable to users." }
+      ],
+      "links": [
+        { "text": "Priority processing for Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/priority-processing" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_global_provisioned": {
+      "type": "result",
+      "title": "Global Provisioned, with spillover to Global Standard",
+      "summary": "Size PTUs for the steady baseline on Global Provisioned and configure spillover to a Global Standard deployment of the same model and version in the same resource for peaks.",
+      "why": [
+        "Dedicated capacity gives consistent latency with a per-model latency target for predictable high volume.",
+        "Global has the broadest provisioned capacity, and smaller minimum deployment sizes than regional for many models."
+      ],
+      "tradeoffs": [
+        "Billed per PTU-hour whether used or not. A reservation lowers the rate in exchange for a one-month or one-year commitment.",
+        "Processing can occur in any Azure region."
+      ],
+      "watch": [
+        "Quota is not capacity. Create the deployment first, then buy the reservation.",
+        "Provisioned deployments are not auto-upgraded at model retirement. Plan an in-place or side-by-side migration.",
+        "Without spillover or a gateway, requests above capacity get an immediate HTTP 429."
+      ],
+      "alternatives": [
+        { "name": "Global Standard with priority processing", "when": "Traffic is too spiky to size or you cannot commit budget." },
+        { "name": "Data Zone Provisioned", "when": "A zone-level processing requirement appears." }
+      ],
+      "links": [
+        { "text": "Provisioned throughput for Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/provisioned-throughput" },
+        { "text": "Manage traffic with spillover", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/spillover-traffic-management" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_global_batch": {
+      "type": "result",
+      "title": "Global Batch",
+      "summary": "Submit offline work as batch files to a Global Batch deployment and keep online traffic on a separate deployment.",
+      "why": [
+        "Documented at 50% less than Global Standard for work that can wait.",
+        "Uses a separate enqueued-token quota, so bulk jobs do not throttle online traffic."
+      ],
+      "tradeoffs": [
+        "The 24-hour turnaround is a target, not a guarantee, and there is no real-time SLA.",
+        "File-based, asynchronous workflow with its own error handling and resubmission."
+      ],
+      "watch": [
+        "Input and output files are stored at rest in the resource geography, or in your own Blob Storage.",
+        "Available for Azure OpenAI models, not for other providers' models at the time of writing.",
+        "Batch deployments are not auto-upgraded. Deploy the new model and resubmit."
+      ],
+      "alternatives": [
+        { "name": "Global Standard with flex processing (preview)", "when": "You want the discount but need synchronous calls." },
+        { "name": "Global Standard at off-peak times", "when": "Jobs are small and batch file handling is not worth the effort." }
+      ],
+      "links": [
+        { "text": "Batch processing", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/batch" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_global_flex": {
+      "type": "result",
+      "title": "Global Standard with flex processing (preview)",
+      "summary": "Call a Global Standard deployment with the flex service tier for delay-tolerant synchronous work, and retry on the default tier when flex capacity is unavailable.",
+      "why": [
+        "A documented 50% discount on tokens while keeping a normal request and response call pattern.",
+        "No separate deployment or file handling is needed."
+      ],
+      "tradeoffs": [
+        "Preview, with no latency or service SLA. Capacity is pre-emptible.",
+        "Requests can be slow, time out or be rejected with HTTP 429, and there is no automatic fallback to standard."
+      ],
+      "watch": [
+        "Supported on selected models and on Global Standard only.",
+        "Set long client timeouts and code the retry on the default tier yourself.",
+        "Do not put preview features on a production-critical path."
+      ],
+      "alternatives": [
+        { "name": "Global Batch", "when": "The work can be expressed as files and you want a generally available feature." },
+        { "name": "Plain Global Standard", "when": "Predictable completion matters more than the discount." }
+      ],
+      "links": [
+        { "text": "Flex processing (preview)", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/flex-processing" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_zone_standard": {
+      "type": "result",
+      "title": "Data Zone Standard, with a second in-zone deployment as fallback",
+      "summary": "Deploy Data Zone Standard in a region of the required zone and add a second deployment in another region of the same zone behind a gateway.",
+      "why": [
+        "Processing stays within the US or EU data zone while keeping pay-per-token elasticity.",
+        "Higher default quota and better model availability than regional Standard."
+      ],
+      "tradeoffs": [
+        "Models arrive later than on Global, and some are not offered in every zone.",
+        "Latency is best effort, with more variance at high sustained volume."
+      ],
+      "watch": [
+        "An interruption in the region of the resource affects traffic routed through it. Keep a second deployment in the same zone.",
+        "Microsoft can add regions to a data zone without notice. The EU zone follows the EU Data Boundary.",
+        "Priority processing was limited to the US data zone at the time of writing."
+      ],
+      "alternatives": [
+        { "name": "Data Zone Provisioned with spillover", "when": "Volume becomes steady or latency consistency is required." },
+        { "name": "Standard (regional)", "when": "The requirement narrows to a single country or geography." }
+      ],
+      "links": [
+        { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+        { "text": "High availability and resiliency for Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/how-to/high-availability-resiliency" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_zone_provisioned": {
+      "type": "result",
+      "title": "Data Zone Provisioned, with spillover to Data Zone Standard",
+      "summary": "Size PTUs for the baseline on Data Zone Provisioned and configure spillover to a Data Zone Standard deployment of the same model and version, so overflow stays inside the zone.",
+      "why": [
+        "Combines a zone-level processing boundary with dedicated capacity and a per-model latency target.",
+        "Pairing with Data Zone Standard keeps peak traffic within the same boundary."
+      ],
+      "tradeoffs": [
+        "Hourly PTU billing or a reservation commitment, whether capacity is used or not.",
+        "Less capacity headroom and later model availability than Global Provisioned."
+      ],
+      "watch": [
+        "Do not spill over to Global Standard: that would move overflow outside the zone.",
+        "Reservations are bought per deployment type and do not guarantee capacity. Deploy first.",
+        "Microsoft suggests a shared Data Zone PTU pool for an enterprise, placed in a different region from the main standard deployment."
+      ],
+      "alternatives": [
+        { "name": "Data Zone Standard", "when": "Volume is not yet predictable enough to size." },
+        { "name": "Regional Provisioned", "when": "A single-geography requirement applies." }
+      ],
+      "links": [
+        { "text": "Provisioned throughput for Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/provisioned-throughput" },
+        { "text": "Manage traffic with spillover", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/spillover-traffic-management" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_zone_batch": {
+      "type": "result",
+      "title": "Data Zone Batch",
+      "summary": "Run offline work on a Data Zone Batch deployment so processing stays in the zone at the batch discount.",
+      "why": [
+        "Same discounted, asynchronous model as Global Batch with processing limited to the data zone.",
+        "Separate enqueued-token quota protects online deployments."
+      ],
+      "tradeoffs": [
+        "The 24-hour turnaround is a target, not a guarantee.",
+        "Not every model supports Data Zone Batch. Check availability for your model and zone."
+      ],
+      "watch": [
+        "Files are stored at rest in the resource geography. Check retention and who can read the output.",
+        "If you arrived here from a single-geography requirement, record the approval for zone-level processing.",
+        "Design for partial completion and resubmission."
+      ],
+      "alternatives": [
+        { "name": "Data Zone Standard at off-peak times", "when": "The model does not support Data Zone Batch." },
+        { "name": "Standard (regional)", "when": "Zone-level processing is not approved for the data." }
+      ],
+      "links": [
+        { "text": "Batch processing", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/batch" },
+        { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_regional_standard": {
+      "type": "result",
+      "title": "Standard (regional), with a second region in the same geography where one exists",
+      "summary": "Deploy regional Standard in the required geography, add a second deployment in another region of that geography if available, and throttle offline work to stay within quota.",
+      "why": [
+        "Prompts and responses are processed within the Azure geography of the resource.",
+        "Pay per token suits low to medium, bursty volume without commitment."
+      ],
+      "tradeoffs": [
+        "Lowest default quota, scarcest capacity and the latest access to new models.",
+        "Many image, audio, video and partner models are not offered regionally."
+      ],
+      "watch": [
+        "Microsoft states processing may move between regions within the geography for operational reasons.",
+        "Regional standard offers for some models retire before the other deployment types. Check the schedule per SKU.",
+        "Single-region geographies have no in-geography fallback. Decide the degraded mode in advance."
+      ],
+      "alternatives": [
+        { "name": "Regional Provisioned with spillover", "when": "Volume grows or latency consistency becomes a requirement." },
+        { "name": "Data Zone Standard", "when": "The compliance owner accepts zone-level processing." }
+      ],
+      "links": [
+        { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+        { "text": "Region availability for Foundry Models sold by Azure", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability" }
+      ],
+      "guide": "ai-models"
+    },
+    "r_regional_provisioned": {
+      "type": "result",
+      "title": "Regional Provisioned, with spillover to regional Standard",
+      "summary": "Size PTUs for the baseline on Regional Provisioned and configure spillover to a regional Standard deployment of the same model and version in the same resource.",
+      "why": [
+        "Dedicated capacity with a per-model latency target, processed within the required geography.",
+        "Provisioned capacity avoids the tight regional Standard quota for steady load."
+      ],
+      "tradeoffs": [
+        "Larger minimum deployment sizes and increments than Global or Data Zone Provisioned for many models.",
+        "Regional capacity is the hardest to obtain, and new models arrive last."
+      ],
+      "watch": [
+        "Confirm capacity by deploying before buying a reservation. Reservations are per deployment type and region.",
+        "Regional Standard quota may be too small to absorb peaks. Test what happens when both are exhausted.",
+        "Not available for models from other providers at the time of writing. Provisioned deployments are not auto-upgraded."
+      ],
+      "alternatives": [
+        { "name": "Standard (regional)", "when": "Volume is below the minimum provisioned size or not predictable." },
+        { "name": "Data Zone Provisioned", "when": "Zone-level processing is acceptable. Capacity and minimums are easier." }
+      ],
+      "links": [
+        { "text": "Provisioned throughput for Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/provisioned-throughput" },
+        { "text": "Determine PTU sizing for a workload", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/provisioned-throughput-sizing" }
+      ],
+      "guide": "ai-models"
+    }
+  },
+  "sources": [
+    { "text": "Deployment types for Microsoft Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types" },
+    { "text": "Provisioned throughput for Foundry Models", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/provisioned-throughput" },
+    { "text": "Foundry Models lifecycle and support policy", "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirements" },
+    { "text": "High availability and resiliency for Microsoft Foundry", "url": "https://learn.microsoft.com/en-us/azure/foundry/how-to/high-availability-resiliency" }
+  ]
+}

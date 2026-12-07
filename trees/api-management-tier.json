@@ -1,0 +1,323 @@
+{
+  "id": "api-management-tier",
+  "title": "Choose an API Management tier",
+  "category": "cost",
+  "summary": "Find the lowest-cost Azure API Management tier that meets your isolation, resilience and scale requirements, with the next-best alternative.",
+  "intro": "Use this tree once you have decided that API Management is needed. Tier choice is mostly forced by hard requirements: the network isolation model, zones, multi-region and self-hosted gateways. Know those before starting, because moving between classic and v2 tiers means deploying a new instance.",
+  "assumptions": [
+    "Tier capabilities are those in the Microsoft Learn feature comparison in late 2026. The v2 tiers are in a subset of regions.",
+    "There is no in-place upgrade from classic tiers to v2 tiers.",
+    "Consumption and Developer are the cheapest tiers and the Premium tiers the most expensive, with Basic and Standard tiers in between. Check the pricing page for your region."
+  ],
+  "start": "q_prod",
+  "nodes": {
+    "q_prod": {
+      "type": "question",
+      "text": "Is this instance for production traffic that needs a service level agreement?",
+      "help": "The Developer tier has no SLA and is for non-production use only.",
+      "options": [
+        { "label": "Yes, production", "next": "q_classic_only" },
+        { "label": "No, development or test", "next": "q_nonprod" }
+      ]
+    },
+    "q_nonprod": {
+      "type": "question",
+      "text": "Which production setup does this non-production instance need to mirror?",
+      "help": "Test on the same generation as production. Network behavior differs between classic and v2 tiers.",
+      "options": [
+        { "label": "Classic Premium features", "next": "r_developer" },
+        { "label": "A v2 tier", "next": "r_basic_v2" },
+        { "label": "Nothing yet, just exploring", "next": "r_consumption" }
+      ]
+    },
+    "q_classic_only": {
+      "type": "question",
+      "text": "Do you need gateways in several regions within one instance, or a self-hosted gateway on premises or in another cloud?",
+      "help": "Both are available only on the classic Premium tier for production. Premium v2 does not support either.",
+      "options": [
+        { "label": "Yes", "next": "r_premium_classic" },
+        { "label": "No", "next": "q_v2_ok" }
+      ]
+    },
+    "q_v2_ok": {
+      "type": "question",
+      "text": "Are the v2 tiers available in your region, and can you work without backup and restore, a static IP and resource move?",
+      "help": "The v2 tiers lack these classic features. Recovery on v2 is redeployment from source control.",
+      "options": [
+        { "label": "Yes, v2 is acceptable", "next": "q_network" },
+        { "label": "No, need classic", "next": "q_classic_network" }
+      ]
+    },
+    "q_classic_network": {
+      "type": "question",
+      "text": "Do you need to reach backends in a virtual network, inject the gateway into a virtual network, or use availability zones?",
+      "help": "On classic tiers these all require Premium. Classic Basic and Standard offer only an inbound private endpoint.",
+      "options": [
+        { "label": "Yes", "next": "r_premium_classic" },
+        { "label": "No", "next": "r_standard_classic" }
+      ]
+    },
+    "q_network": {
+      "type": "question",
+      "text": "What network isolation does the gateway need?",
+      "help": "Injection places the gateway on a private IP inside your virtual network. Integration gives outbound access to private backends, and an inbound private endpoint can be added.",
+      "options": [
+        { "label": "Gateway injected in a virtual network", "next": "r_premium_v2_injected" },
+        { "label": "Private backends or private endpoint", "next": "q_zones_scale" },
+        { "label": "Public gateway and backends", "next": "q_traffic" }
+      ]
+    },
+    "q_zones_scale": {
+      "type": "question",
+      "text": "Do you need availability zone redundancy, more than 10 scale units, or dedicated workspace gateways for team isolation?",
+      "help": "These point to Premium v2. Standard v2 scales to 10 units. Microsoft pages currently disagree on Standard v2 zone support, so verify it.",
+      "options": [
+        { "label": "Yes", "next": "r_premium_v2" },
+        { "label": "No", "next": "r_standard_v2" }
+      ]
+    },
+    "q_traffic": {
+      "type": "question",
+      "text": "What is the traffic profile?",
+      "help": "Consumption bills per call and scales to zero but has no developer portal, no built-in cache and no network isolation.",
+      "options": [
+        { "label": "Sporadic or spiky, often idle", "next": "r_consumption" },
+        { "label": "Steady production traffic", "next": "q_growth" }
+      ]
+    },
+    "q_growth": {
+      "type": "question",
+      "text": "Do you expect high request volume, a need for a larger cache, or private backends within the life of this instance?",
+      "help": "Standard v2 includes a larger request allowance and cache than Basic v2 and adds virtual network integration and an inbound private endpoint.",
+      "options": [
+        { "label": "Yes", "next": "r_standard_v2" },
+        { "label": "No, small and public", "next": "r_basic_v2" }
+      ]
+    },
+    "r_consumption": {
+      "type": "result",
+      "title": "Consumption tier",
+      "summary": "Use Consumption for sporadic or experimental traffic. Next-best alternative: Basic v2 when you need a developer portal, built-in cache or steady performance.",
+      "why": [
+        "Billed per call with automatic scaling and nothing running when idle",
+        "Lowest cost for low or unpredictable volume"
+      ],
+      "tradeoffs": [
+        "No virtual network support, no private endpoint and no developer portal",
+        "No built-in cache, and by-key rate limit and quota policies are not available",
+        "No WebSocket APIs or MCP server support"
+      ],
+      "watch": [
+        "Cold starts after idle periods",
+        "Circuit breaker on backends is not supported",
+        "Not available in every cloud environment"
+      ],
+      "alternatives": [
+        { "name": "Basic v2", "when": "You need a developer portal, built-in cache, workspaces or consistent latency." }
+      ],
+      "links": [
+        { "text": "API Management feature comparison", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-features" }
+      ],
+      "guide": "integration"
+    },
+    "r_developer": {
+      "type": "result",
+      "title": "Developer tier (non-production)",
+      "summary": "Use Developer to test classic Premium features at low cost. Next-best alternative: a small classic Premium instance when tests need zones, scale or an SLA.",
+      "why": [
+        "Includes virtual network injection, self-hosted gateway and other Premium classic features for evaluation",
+        "Much cheaper than Premium for development and test"
+      ],
+      "tradeoffs": [
+        "No SLA, single unit, no zones and no multi-region",
+        "Performance is not representative of production"
+      ],
+      "watch": [
+        "Never use it for production or as a disaster recovery instance",
+        "Self-hosted gateway is limited to one node",
+        "Deploy it with the same infrastructure as code as production"
+      ],
+      "alternatives": [
+        { "name": "Premium (classic)", "when": "Pre-production must prove zone redundancy, multi-region or load behavior." },
+        { "name": "Basic v2", "when": "Production is on a v2 tier." }
+      ],
+      "links": [
+        { "text": "API Management feature comparison", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-features" }
+      ],
+      "guide": "integration"
+    },
+    "r_basic_v2": {
+      "type": "result",
+      "title": "Basic v2 tier",
+      "summary": "Use Basic v2 for small production workloads with public endpoints, or as the non-production tier for a v2 estate. Next-best alternative: Standard v2 when private networking is needed.",
+      "why": [
+        "Lowest-cost v2 tier with an SLA, developer portal, autoscale and up to 10 units",
+        "Supports workspaces on the shared gateway"
+      ],
+      "tradeoffs": [
+        "No virtual network integration and no inbound private endpoint",
+        "No backup and restore, static IP, multi-region or self-hosted gateway"
+      ],
+      "watch": [
+        "A deny-public-network policy rules this tier out",
+        "Included requests are limited. Beyond the allowance you pay per request",
+        "Moving to another tier family later means a new instance"
+      ],
+      "alternatives": [
+        { "name": "Standard v2", "when": "Backends are private or the gateway needs a private endpoint." },
+        { "name": "Consumption", "when": "Traffic is so sporadic that an always-on unit is wasteful." }
+      ],
+      "links": [
+        { "text": "API Management v2 tiers overview", "url": "https://learn.microsoft.com/en-us/azure/api-management/v2-service-tiers-overview" }
+      ],
+      "guide": "integration"
+    },
+    "r_standard_v2": {
+      "type": "result",
+      "title": "Standard v2 tier",
+      "summary": "Use Standard v2 for production that needs private backends through virtual network integration, optionally with an inbound private endpoint. Next-best alternative: Premium v2 for zones, injection or higher scale.",
+      "why": [
+        "Outbound virtual network integration reaches private backends",
+        "Inbound private endpoint lets you disable public access to the gateway",
+        "Larger cache and request allowance than Basic v2, up to 10 units"
+      ],
+      "tradeoffs": [
+        "The gateway is not injected. Management plane and developer portal remain public endpoints",
+        "No multi-region, self-hosted gateway or backup and restore"
+      ],
+      "watch": [
+        "Microsoft pages disagree on availability zone support for Standard v2. Verify in the reliability guide and portal",
+        "Integration uses a delegated subnet in a single virtual network in the same region",
+        "Disaster recovery is redeploying from code to another region"
+      ],
+      "alternatives": [
+        { "name": "Premium v2", "when": "You need confirmed zone redundancy, gateway injection, workspace gateways or more than 10 units." },
+        { "name": "Standard (classic)", "when": "You need backup and restore or a static IP and backends are public." }
+      ],
+      "links": [
+        { "text": "API Management v2 tiers overview", "url": "https://learn.microsoft.com/en-us/azure/api-management/v2-service-tiers-overview" },
+        { "text": "Virtual network concepts", "url": "https://learn.microsoft.com/en-us/azure/api-management/virtual-network-concepts" }
+      ],
+      "guide": "integration"
+    },
+    "r_premium_v2": {
+      "type": "result",
+      "title": "Premium v2 tier with virtual network integration",
+      "summary": "Use Premium v2 with outbound integration and an inbound private endpoint for zone-redundant, high-scale production. Next-best alternative: Standard v2 if zones and scale are not required.",
+      "why": [
+        "Availability zone support and up to 30 scale units",
+        "Workspaces with dedicated workspace gateways for federated teams",
+        "Private backends and private inbound without managing classic injection dependencies"
+      ],
+      "tradeoffs": [
+        "Highest v2 price point",
+        "No multi-region deployment, self-hosted gateway or backup and restore"
+      ],
+      "watch": [
+        "Zone redundancy is chosen at creation and cannot be changed later. Use at least two units",
+        "For multiple regions, deploy an instance per region and route with Azure Front Door",
+        "Check regional availability of Premium v2 and workspace gateways"
+      ],
+      "alternatives": [
+        { "name": "Standard v2", "when": "Up to 10 units is enough and zone redundancy is not a hard requirement." },
+        { "name": "Premium (classic)", "when": "You need multi-region gateways in one instance or self-hosted gateways." }
+      ],
+      "links": [
+        { "text": "API Management v2 tiers overview", "url": "https://learn.microsoft.com/en-us/azure/api-management/v2-service-tiers-overview" },
+        { "text": "Reliability in Azure API Management", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-api-management" }
+      ],
+      "guide": "integration"
+    },
+    "r_premium_v2_injected": {
+      "type": "result",
+      "title": "Premium v2 tier with virtual network injection",
+      "summary": "Use Premium v2 injected into a dedicated subnet so the gateway has a private IP. Next-best alternative: classic Premium in internal mode when the portal and management endpoints must also be private or v2 is unavailable.",
+      "why": [
+        "Gateway inbound and outbound traffic stays inside the virtual network",
+        "Simpler than classic injection: Microsoft states no route tables or service endpoints are required",
+        "Zone support and up to 30 units"
+      ],
+      "tradeoffs": [
+        "Injection covers the gateway only",
+        "Must be chosen at creation. You cannot switch between injection and integration",
+        "No multi-region, self-hosted gateway or backup and restore"
+      ],
+      "watch": [
+        "Dedicated delegated subnet, minimum size /27, with /24 recommended",
+        "You manage DNS for the private gateway endpoint",
+        "Put Application Gateway in front if internet clients must reach it"
+      ],
+      "alternatives": [
+        { "name": "Premium (classic), internal mode", "when": "You need developer portal and management endpoints inside the virtual network, or multi-region." },
+        { "name": "Premium v2 with integration and private endpoint", "when": "Private inbound through Private Link is enough and you want Front Door Premium as a direct origin." }
+      ],
+      "links": [
+        { "text": "Inject a Premium v2 instance in a virtual network", "url": "https://learn.microsoft.com/en-us/azure/api-management/inject-vnet-v2" },
+        { "text": "Virtual network concepts", "url": "https://learn.microsoft.com/en-us/azure/api-management/virtual-network-concepts" }
+      ],
+      "guide": "integration"
+    },
+    "r_premium_classic": {
+      "type": "result",
+      "title": "Premium tier (classic)",
+      "summary": "Use classic Premium for multi-region gateways, self-hosted gateways or full virtual network injection with backup and restore. Next-best alternative: Premium v2 per region behind Azure Front Door.",
+      "why": [
+        "The only tier with multi-region deployment in one instance",
+        "The only production tier with self-hosted gateways",
+        "External or internal virtual network injection, availability zones, backup and restore, and static IP"
+      ],
+      "tradeoffs": [
+        "Highest cost per unit, and every additional region needs its own units",
+        "Classic injection needs more network configuration and slower scaling operations than v2"
+      ],
+      "watch": [
+        "Only gateways are deployed to secondary regions. Management plane and developer portal stay in the primary region",
+        "Rate-limit counters and cache are per region",
+        "In internal mode you own cross-region routing and private DNS",
+        "Use at least two units across zones in each region"
+      ],
+      "alternatives": [
+        { "name": "Premium v2 per region with Azure Front Door", "when": "You can deploy configuration to several instances by pipeline and do not need self-hosted gateways." },
+        { "name": "Standard v2", "when": "The only isolation need is private backends in one region." }
+      ],
+      "links": [
+        { "text": "Deploy API Management to multiple regions", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-deploy-multi-region" },
+        { "text": "Self-hosted gateway overview", "url": "https://learn.microsoft.com/en-us/azure/api-management/self-hosted-gateway-overview" }
+      ],
+      "guide": "integration"
+    },
+    "r_standard_classic": {
+      "type": "result",
+      "title": "Standard tier (classic)",
+      "summary": "Use classic Standard when v2 is unavailable or you need backup and restore or a static IP, and backends are publicly reachable. Next-best alternative: classic Basic for low volume.",
+      "why": [
+        "Production SLA with backup and restore and a static IP",
+        "Inbound private endpoint is supported",
+        "Available in regions where v2 tiers are not"
+      ],
+      "tradeoffs": [
+        "Cannot reach backends in a virtual network",
+        "No availability zones, no workspaces, and at most four units"
+      ],
+      "watch": [
+        "A later need for private backends or zones means a new Premium or v2 instance",
+        "Backups expire after 30 days and exclude certificates and network settings",
+        "Classic to v2 has no automated migration"
+      ],
+      "alternatives": [
+        { "name": "Basic (classic)", "when": "Volume is low: two units and a smaller cache are enough." },
+        { "name": "Standard v2", "when": "v2 becomes available in your region and its gaps are acceptable." }
+      ],
+      "links": [
+        { "text": "API Management feature comparison", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-features" },
+        { "text": "Backup and restore", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-disaster-recovery-backup-restore" }
+      ],
+      "guide": "integration"
+    }
+  },
+  "sources": [
+    { "text": "API Management feature comparison by tier", "url": "https://learn.microsoft.com/en-us/azure/api-management/api-management-features" },
+    { "text": "API Management v2 tiers overview", "url": "https://learn.microsoft.com/en-us/azure/api-management/v2-service-tiers-overview" },
+    { "text": "Reliability in Azure API Management", "url": "https://learn.microsoft.com/en-us/azure/reliability/reliability-api-management" }
+  ]
+}

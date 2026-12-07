@@ -1,0 +1,495 @@
+{
+  "id": "storage-selection",
+  "title": "Choose a storage service",
+  "category": "data",
+  "summary": "Pick between Blob Storage, Azure Files, Azure NetApp Files, managed disks, Elastic SAN, Container Storage and Managed Lustre from protocol, workload, performance and sharing needs.",
+  "intro": "Use this tree for unstructured data, file shares and block storage. Start from what consumes the storage and over which protocol, then narrow by performance and sharing. For blob access tier and redundancy, continue with the storage tier and redundancy tree.",
+  "assumptions": [
+    "Databases are chosen with the data store trees, not here.",
+    "Limits quoted are per-service maximums documented by Microsoft in December 2026. The virtual machine size can impose lower limits."
+  ],
+  "start": "q_consumer",
+  "nodes": {
+    "q_consumer": {
+      "type": "question",
+      "text": "What consumes the storage, and how does it connect?",
+      "help": "The access protocol is the hardest constraint. Code you control can use an object API. Unmodified applications usually need a file path or a disk.",
+      "options": [
+        { "label": "Apps or analytics engines over an API", "next": "q_blob_kind" },
+        { "label": "Many clients mounting a shared file system", "next": "q_file_proto" },
+        { "label": "VMs needing block devices", "next": "q_block_scope" },
+        { "label": "Kubernetes pods needing volumes", "next": "q_k8s" },
+        { "label": "HPC or AI training cluster", "next": "r_lustre" }
+      ]
+    },
+    "q_blob_kind": {
+      "type": "question",
+      "text": "Is this an analytics data lake that needs directories, atomic renames and file-level access control lists?",
+      "help": "Spark, Microsoft Fabric and Azure Databricks expect a hierarchical namespace. Application blob storage usually does not need it, and enabling it removes some data protection features.",
+      "options": [
+        { "label": "Yes, analytics lake", "next": "r_adls" },
+        { "label": "No, application objects", "next": "r_blob" }
+      ]
+    },
+    "q_file_proto": {
+      "type": "question",
+      "text": "Which file protocol and scenario?",
+      "options": [
+        { "label": "SMB shares in Azure", "next": "q_smb" },
+        { "label": "NFS shares for Linux", "next": "q_nfs" },
+        { "label": "SMB and NFS on the same data", "next": "r_anf" },
+        { "label": "Extend on-premises Windows file servers", "next": "r_file_sync" }
+      ]
+    },
+    "q_smb": {
+      "type": "question",
+      "text": "Does a named requirement need sub-millisecond latency, volumes beyond 256 TiB, or NetApp-specific features?",
+      "help": "Examples: very large virtual desktop estates, SQL Server or SAP workloads on SMB, applications certified on NetApp. Without a named requirement, start with Azure Files.",
+      "options": [
+        { "label": "Yes", "next": "r_anf" },
+        { "label": "No", "next": "q_smb_perf" }
+      ]
+    },
+    "q_smb_perf": {
+      "type": "question",
+      "text": "Is the share latency-sensitive or IO-intensive?",
+      "help": "Profile containers, build and developer tooling, and application data are usually latency-sensitive. Departmental shares and archives are not.",
+      "options": [
+        { "label": "Yes, needs SSD", "next": "r_files_ssd" },
+        { "label": "No, capacity-led", "next": "r_files_hdd" }
+      ]
+    },
+    "q_nfs": {
+      "type": "question",
+      "text": "Which NFS workload is it?",
+      "options": [
+        { "label": "SAP HANA, Oracle, EDA or NFSv3 required", "next": "r_anf" },
+        { "label": "General Linux application shares", "next": "r_files_ssd" },
+        { "label": "Large sequential reads at object cost", "next": "r_adls" }
+      ]
+    },
+    "q_block_scope": {
+      "type": "question",
+      "text": "Should many workloads share one pool of block capacity and performance?",
+      "help": "Yes for consolidating many volumes with different peak times, Azure VMware Solution datastores or an on-premises SAN migration. No for disks dedicated to a VM.",
+      "options": [
+        { "label": "Yes, shared pool over iSCSI", "next": "r_elastic_san" },
+        { "label": "No, disks per VM", "next": "q_disk_perf" }
+      ]
+    },
+    "q_disk_perf": {
+      "type": "question",
+      "text": "What does the disk need to do?",
+      "help": "Premium SSD v2 and Ultra Disk cannot be OS disks. Check the VM size's own IOPS and throughput limits before choosing.",
+      "options": [
+        { "label": "Dev/test or light, latency-tolerant", "next": "r_standard_ssd" },
+        { "label": "OS disk, or needs host caching or ZRS", "next": "r_pssd" },
+        { "label": "Production data disk, tunable IOPS", "next": "r_pssdv2" },
+        { "label": "Beyond 80,000 IOPS or 2,000 MB/s per disk", "next": "r_ultra" }
+      ]
+    },
+    "q_k8s": {
+      "type": "question",
+      "text": "What do the pods need from their volumes?",
+      "options": [
+        { "label": "Lowest latency on local NVMe", "next": "r_acs" },
+        { "label": "Many fast-attaching volumes at scale", "next": "r_acs" },
+        { "label": "A standard durable disk per pod", "next": "r_csi" },
+        { "label": "Shared volumes across pods", "next": "r_csi" }
+      ]
+    },
+    "r_blob": {
+      "type": "result",
+      "title": "Azure Blob Storage on a standard general-purpose v2 account",
+      "summary": "Use Blob Storage with a flat namespace on a general-purpose v2 account. Choose the access tier and redundancy with the storage tier and redundancy tree.",
+      "why": [
+        "Lowest cost per GB with the widest choice of tiers and redundancy",
+        "Full data protection feature set: soft delete, versioning, point-in-time restore, immutability, object replication",
+        "Scales without capacity planning"
+      ],
+      "tradeoffs": [
+        "Object semantics only: whole-object writes, no file locking",
+        "Cost depends on transactions and retrieval as well as capacity"
+      ],
+      "watch": [
+        "Authorize with Microsoft Entra ID and disable Shared Key where clients allow",
+        "Disable public network access and add a private endpoint per sub-resource in use",
+        "Enable blob and container soft delete at minimum"
+      ],
+      "alternatives": [
+        { "name": "Premium block blob account", "when": "Objects are small, transaction rates are high and consistent low latency matters. Locally redundant or zone-redundant only." },
+        { "name": "Azure Files", "when": "The application cannot be changed to use an object API." }
+      ],
+      "links": [
+        { "text": "Storage account overview", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-account-overview" },
+        { "text": "Data protection overview", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-protection-overview" }
+      ],
+      "guide": "storage"
+    },
+    "r_adls": {
+      "type": "result",
+      "title": "Azure Data Lake Storage: Blob Storage with hierarchical namespace",
+      "summary": "Use a general-purpose v2 account with hierarchical namespace enabled. This is the lake storage that analytics engines expect, and it also enables NFS 3.0 and SFTP access.",
+      "why": [
+        "Directory rename and delete are atomic, which analytics jobs rely on",
+        "POSIX-style access control lists as well as Azure role-based access control",
+        "Same tiers, redundancy and pricing basis as Blob Storage"
+      ],
+      "tradeoffs": [
+        "Versioning, snapshots, version-level immutability, point-in-time restore and object replication are not available",
+        "Enabling hierarchical namespace on an existing account is a one-way upgrade"
+      ],
+      "watch": [
+        "Create private endpoints for both the blob and dfs sub-resources",
+        "On the lake endpoint operations are billed per 4 MiB",
+        "NFS 3.0 needs traffic from a virtual network, cannot use Microsoft Entra authorization, and suits sequential read-heavy workloads only"
+      ],
+      "alternatives": [
+        { "name": "OneLake in Microsoft Fabric", "when": "The analytics platform is Fabric and you do not need to manage storage accounts." },
+        { "name": "Azure Managed Lustre", "when": "Many compute nodes need parallel high-throughput access to the same files." }
+      ],
+      "links": [
+        { "text": "Introduction to Azure Data Lake Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/data-lake-storage-introduction" },
+        { "text": "NFS 3.0 protocol support for Azure Blob Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/blobs/network-file-system-protocol-support" }
+      ],
+      "guide": "storage"
+    },
+    "r_files_ssd": {
+      "type": "result",
+      "title": "Azure Files SSD, provisioned v2, zone-redundant",
+      "summary": "Use an SSD file share on the provisioned v2 billing model with zone-redundant storage. SSD is required for NFS 4.1 shares in general availability and for SMB Multichannel.",
+      "why": [
+        "Low, consistent latency for profile containers, application data and Linux shares",
+        "Provisioned v2 sets storage, IOPS and throughput independently",
+        "Fully managed, with snapshots and Azure Backup"
+      ],
+      "tradeoffs": [
+        "SSD shares support only locally redundant and zone-redundant storage, so there is no built-in geo-redundancy",
+        "You pay for provisioned amounts whether used or not"
+      ],
+      "watch": [
+        "A share is SMB or NFS, not both",
+        "NFS shares have no identity-based authentication or access control lists and must be reached through a private or service endpoint",
+        "For SMB, choose one identity source per storage account and avoid mounting with the account key"
+      ],
+      "alternatives": [
+        { "name": "Azure Files HDD", "when": "The share is capacity-led or needs geo-redundant storage." },
+        { "name": "Azure NetApp Files", "when": "You need NFSv3, dual protocol, sub-millisecond latency or larger volumes." }
+      ],
+      "links": [
+        { "text": "Plan for an Azure Files deployment", "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-planning" },
+        { "text": "Understand Azure Files billing", "url": "https://learn.microsoft.com/en-us/azure/storage/files/understanding-billing" }
+      ],
+      "guide": "storage"
+    },
+    "r_files_hdd": {
+      "type": "result",
+      "title": "Azure Files HDD, provisioned v2, zone-redundant or geo-zone-redundant",
+      "summary": "Use an HDD SMB file share on the provisioned v2 billing model. Choose zone-redundant storage, or geo-zone-redundant if the share must survive a regional outage.",
+      "why": [
+        "Lowest cost managed SMB share for general file serving",
+        "HDD SMB shares support all four redundancy types including geo-redundant options",
+        "Identity-based access with Active Directory or Microsoft Entra Kerberos"
+      ],
+      "tradeoffs": [
+        "Higher latency and lower IOPS than SSD",
+        "Geo-redundant shares have no read access to the secondary region until failover"
+      ],
+      "watch": [
+        "Microsoft recommends provisioned v2 for new shares. On pay-as-you-go, transaction charges can dominate for busy shares",
+        "Enable soft delete and back up with Azure Backup. Snapshots alone stay in the same account",
+        "Check share size and IOPS limits against three-year growth"
+      ],
+      "alternatives": [
+        { "name": "Azure Files SSD", "when": "Users or applications are sensitive to latency." },
+        { "name": "Blob Storage", "when": "The data is archival and applications can use an object API." }
+      ],
+      "links": [
+        { "text": "Plan for an Azure Files deployment", "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-planning" },
+        { "text": "Azure Files scalability and performance targets", "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-scale-targets" }
+      ],
+      "guide": "storage"
+    },
+    "r_anf": {
+      "type": "result",
+      "title": "Azure NetApp Files, service level matched to throughput",
+      "summary": "Use Azure NetApp Files. Start with the Premium service level, use Ultra for latency-critical workloads, Standard for capacity-led data, or Flexible when throughput and capacity do not scale together.",
+      "why": [
+        "Supports NFSv3, NFSv4.1, SMB and dual-protocol volumes",
+        "Sub-millisecond latency and very large volumes for enterprise workloads such as SAP HANA and Oracle",
+        "Snapshots, backup, cross-zone and cross-region replication are built in"
+      ],
+      "tradeoffs": [
+        "Capacity pools are provisioned and billed with a minimum size",
+        "More design work: delegated subnet, pools, service levels, replication"
+      ],
+      "watch": [
+        "Replication is asynchronous on a schedule, which sets the recovery point",
+        "Volumes are placed in a zone. Zone resilience comes from cross-zone replication you configure and fail over",
+        "New and modified volumes must use Standard network features"
+      ],
+      "alternatives": [
+        { "name": "Azure Files", "when": "A standard SMB or NFS 4.1 share meets the need at lower cost and effort." },
+        { "name": "Azure Managed Lustre", "when": "The workload is parallel HPC or AI training on a scratch file system." }
+      ],
+      "links": [
+        { "text": "Service levels for Azure NetApp Files", "url": "https://learn.microsoft.com/en-us/azure/azure-netapp-files/azure-netapp-files-service-levels" },
+        { "text": "Azure Files and Azure NetApp Files comparison", "url": "https://learn.microsoft.com/en-us/azure/storage/files/storage-files-netapp-comparison" }
+      ],
+      "guide": "storage"
+    },
+    "r_file_sync": {
+      "type": "result",
+      "title": "Azure Files with Azure File Sync",
+      "summary": "Keep Windows file servers on-premises as caches and sync them to an Azure file share with Azure File Sync, using cloud tiering to keep only hot files local.",
+      "why": [
+        "Users keep local performance and existing SMB paths",
+        "The Azure file share becomes the central copy and can be backed up with Azure Backup",
+        "A gradual migration route off file servers"
+      ],
+      "tradeoffs": [
+        "You still run and patch Windows Servers",
+        "Sync is not backup: deletions and encrypted files replicate"
+      ],
+      "watch": [
+        "Works with NTFS volumes on supported Windows Server versions and with storage-account file shares",
+        "Check sync group, endpoint and object count limits for large estates",
+        "Account failover is not supported for storage accounts used by Azure File Sync, so plan regional recovery differently"
+      ],
+      "alternatives": [
+        { "name": "Azure Files accessed directly", "when": "Sites have good connectivity to Azure and do not need a local cache." },
+        { "name": "Azure Storage Mover", "when": "You want a one-time migration with no ongoing sync." }
+      ],
+      "links": [
+        { "text": "Introduction to Azure File Sync", "url": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-introduction" },
+        { "text": "Azure File Sync scale targets", "url": "https://learn.microsoft.com/en-us/azure/storage/file-sync/file-sync-scale-targets" }
+      ],
+      "guide": "storage"
+    },
+    "r_standard_ssd": {
+      "type": "result",
+      "title": "Standard SSD managed disk",
+      "summary": "Use Standard SSD for dev/test and light workloads that need consistent but not high performance.",
+      "why": [
+        "Lower cost than Premium SSD with better consistency than Standard HDD",
+        "Can be an OS disk and supports zone-redundant storage",
+        "Credit-based bursting on smaller sizes"
+      ],
+      "tradeoffs": [
+        "Low IOPS and throughput ceilings",
+        "Does not qualify a single VM for the best single-instance service level agreement"
+      ],
+      "watch": [
+        "Standard HDD is retiring as an OS disk on September 8, 2028. Do not choose it for new OS disks",
+        "Do not size steady workloads on burst credits"
+      ],
+      "alternatives": [
+        { "name": "Premium SSD", "when": "The workload is production and latency matters." },
+        { "name": "Ephemeral OS disk", "when": "The VM is stateless and reimaged, such as scale set or node pool instances." }
+      ],
+      "links": [
+        { "text": "Azure managed disk types", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types" }
+      ],
+      "guide": "storage"
+    },
+    "r_pssd": {
+      "type": "result",
+      "title": "Premium SSD managed disk",
+      "summary": "Use Premium SSD for OS disks and for data disks that need host caching or zone-redundant storage.",
+      "why": [
+        "Supported as an OS disk, unlike Premium SSD v2 and Ultra Disk",
+        "Supports host caching and ZRS disks",
+        "Qualifies a single VM for the best single-instance service level agreement when used with premium-class data disks"
+      ],
+      "tradeoffs": [
+        "Performance is tied to disk size tiers, so you over-provision capacity to get IOPS",
+        "Lower per-disk limits than Premium SSD v2"
+      ],
+      "watch": [
+        "A ZRS disk survives a zone failure, but the VM does not move by itself",
+        "On-demand bursting on larger disks is opt-in and billed",
+        "Performance plus can only be enabled when the disk is created"
+      ],
+      "alternatives": [
+        { "name": "Premium SSD v2", "when": "It is a data disk and you want to set size, IOPS and throughput independently." }
+      ],
+      "links": [
+        { "text": "Azure managed disk types", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types" },
+        { "text": "Redundancy options for managed disks", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-redundancy" }
+      ],
+      "guide": "storage"
+    },
+    "r_pssdv2": {
+      "type": "result",
+      "title": "Premium SSD v2 managed disk",
+      "summary": "Use Premium SSD v2 for production data disks, including databases. Set capacity, IOPS and throughput independently, with a baseline of 3,000 IOPS and 125 MB/s included.",
+      "why": [
+        "Pay for the performance you set instead of over-sizing capacity",
+        "Up to 80,000 IOPS and 2,000 MB/s per disk",
+        "Performance can be changed without recreating the disk"
+      ],
+      "tradeoffs": [
+        "Cannot be an OS disk and does not support host caching",
+        "No zone-redundant option, so zone resilience comes from the application or replication"
+      ],
+      "watch": [
+        "In most regions with zones it attaches only to zonal VMs",
+        "The VM size's uncached limits cap what the disk can deliver",
+        "Performance changes are limited to a few per day"
+      ],
+      "alternatives": [
+        { "name": "Ultra Disk", "when": "You exceed Premium SSD v2 per-disk limits or need the lowest latency." },
+        { "name": "Premium SSD", "when": "You need host caching or a ZRS disk." }
+      ],
+      "links": [
+        { "text": "Deploy a Premium SSD v2", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-deploy-premium-v2" },
+        { "text": "Azure managed disk types", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types" }
+      ],
+      "guide": "storage"
+    },
+    "r_ultra": {
+      "type": "result",
+      "title": "Ultra Disk",
+      "summary": "Use Ultra Disk for the most demanding data disks, up to 400,000 IOPS and 10,000 MB/s per disk, where Premium SSD v2 limits are not enough.",
+      "why": [
+        "Highest per-disk IOPS and throughput on Azure",
+        "Capacity, IOPS and throughput set independently",
+        "Suited to top-tier transaction-heavy databases"
+      ],
+      "tradeoffs": [
+        "Highest cost, and billed for provisioned performance",
+        "No OS disk, no disk caching, no zone-redundant storage, no availability sets"
+      ],
+      "watch": [
+        "Only some VM sizes and zones support it. Check availability in the target region",
+        "The VM must be large enough to use the performance",
+        "Confirm that Premium SSD v2 cannot meet the need first"
+      ],
+      "alternatives": [
+        { "name": "Premium SSD v2", "when": "Requirements are within 80,000 IOPS and 2,000 MB/s per disk." },
+        { "name": "Several striped Premium SSD v2 disks", "when": "You need more aggregate throughput and the VM size allows it." }
+      ],
+      "links": [
+        { "text": "Use Azure Ultra Disks", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-enable-ultra-ssd" },
+        { "text": "Azure managed disk types", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/disks-types" }
+      ],
+      "guide": "storage"
+    },
+    "r_elastic_san": {
+      "type": "result",
+      "title": "Azure Elastic SAN, zone-redundant where available",
+      "summary": "Use Elastic SAN to provision block capacity and performance once and share it across many iSCSI volumes for VMs, Azure Kubernetes Service and Azure VMware Solution.",
+      "why": [
+        "Performance is pooled, so you size for aggregate peak and not the sum of every volume's peak",
+        "Locally redundant or zone-redundant options",
+        "Capacity-only units add cheap space without buying performance"
+      ],
+      "tradeoffs": [
+        "Every consumer needs iSCSI and multipath configuration",
+        "No geo-redundancy"
+      ],
+      "watch": [
+        "iSCSI traffic is not encrypted in transit. Keep it on private endpoints or service endpoints",
+        "Zone-redundant SANs have lower scale limits than locally redundant ones",
+        "Volume snapshots are deleted with the volume. Export them or use Azure Backup"
+      ],
+      "alternatives": [
+        { "name": "Managed disks", "when": "A small number of VMs each need dedicated, predictable performance." }
+      ],
+      "links": [
+        { "text": "What is Azure Elastic SAN?", "url": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-introduction" },
+        { "text": "Plan for deploying an Elastic SAN", "url": "https://learn.microsoft.com/en-us/azure/storage/elastic-san/elastic-san-planning" }
+      ],
+      "guide": "storage"
+    },
+    "r_acs": {
+      "type": "result",
+      "title": "Azure Container Storage version 2 on local NVMe or Elastic SAN",
+      "summary": "Use Azure Container Storage to provision Kubernetes volumes from local NVMe disks for the lowest latency, or from Elastic SAN for durable volumes that attach quickly at scale.",
+      "why": [
+        "Offers backing stores the standard CSI drivers do not, such as local NVMe",
+        "Managed through Kubernetes storage classes",
+        "Elastic SAN backing gives durable volumes with pooled performance"
+      ],
+      "tradeoffs": [
+        "Local NVMe is ephemeral: data is lost when the node is deallocated or replaced",
+        "No shared ReadWriteMany volumes"
+      ],
+      "watch": [
+        "Version 2 does not support Azure Disks as a backing store",
+        "Linux node pools only",
+        "On local NVMe the application must replicate its own data across nodes and zones"
+      ],
+      "alternatives": [
+        { "name": "Azure Disk CSI driver", "when": "A standard durable disk per pod is enough." },
+        { "name": "Azure Files or Blob CSI drivers", "when": "Pods need shared volumes." }
+      ],
+      "links": [
+        { "text": "What is Azure Container Storage?", "url": "https://learn.microsoft.com/en-us/azure/storage/container-storage/container-storage-introduction" },
+        { "text": "Storage options for applications in AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/concepts-storage" }
+      ],
+      "guide": "containers"
+    },
+    "r_csi": {
+      "type": "result",
+      "title": "AKS CSI drivers: Azure Disk for per-pod volumes, Azure Files or Blob for shared volumes",
+      "summary": "Use the built-in CSI drivers. Azure Disk (Premium SSD or Premium SSD v2) for a durable volume per pod, Azure Files for shared ReadWriteMany volumes, and Blob for large shared read-mostly data.",
+      "why": [
+        "Built in to Azure Kubernetes Service with no extra components",
+        "Durable, zone-aware storage that outlives pods and nodes",
+        "Azure Files and Blob drivers provide shared access across pods"
+      ],
+      "tradeoffs": [
+        "Disk volumes are zonal, so a pod can only reschedule within the disk's zone unless you use ZRS disks",
+        "File and blob volumes have higher latency than local or disk storage"
+      ],
+      "watch": [
+        "Match the storage class to the workload: Premium SSD v2 for databases, Azure Files SSD for shared application data",
+        "Disk attach limits per node depend on VM size",
+        "Blob mounts do not give full file-system semantics"
+      ],
+      "alternatives": [
+        { "name": "Azure Container Storage", "when": "You need local NVMe performance or Elastic SAN-backed volumes." },
+        { "name": "Azure NetApp Files", "when": "Shared volumes need NFS with very low latency." }
+      ],
+      "links": [
+        { "text": "Storage options for applications in AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/concepts-storage" }
+      ],
+      "guide": "containers"
+    },
+    "r_lustre": {
+      "type": "result",
+      "title": "Azure Managed Lustre with Blob Storage integration",
+      "summary": "Use Azure Managed Lustre as the high-throughput working file system and Blob Storage as the durable store. Pick the throughput SKU by MB/s per TiB needed.",
+      "why": [
+        "Parallel file system built for many nodes reading and writing the same data",
+        "Throughput scales with provisioned capacity",
+        "Imports from and exports to Blob Storage, including continuous auto-import and auto-export"
+      ],
+      "tradeoffs": [
+        "Provisioned and billed for as long as it exists",
+        "Deployed in one availability zone on locally redundant storage"
+      ],
+      "watch": [
+        "Keep the durable copy in Blob Storage and plan to rebuild the file system for disaster recovery",
+        "Auto-export does not propagate deletes",
+        "It needs its own subnet and cannot share one with Azure NetApp Files",
+        "Azure HPC Cache and Avere vFXT are retired"
+      ],
+      "alternatives": [
+        { "name": "Azure NetApp Files", "when": "The HPC workload needs NFS or SMB, snapshots and replication more than peak parallel throughput." },
+        { "name": "Blob Storage with NFS 3.0", "when": "Access is sequential and read-heavy and cost matters most." }
+      ],
+      "links": [
+        { "text": "What is Azure Managed Lustre?", "url": "https://learn.microsoft.com/en-us/azure/azure-managed-lustre/amlfs-overview" },
+        { "text": "Choose an Azure storage service", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/storage-options" }
+      ],
+      "guide": "storage"
+    }
+  },
+  "sources": [
+    { "text": "Choose an Azure storage service", "url": "https://learn.microsoft.com/en-us/azure/architecture/guide/technology-choices/storage-options" },
+    { "text": "Introduction to Azure Storage", "url": "https://learn.microsoft.com/en-us/azure/storage/common/storage-introduction" },
+    { "text": "Compare NFS access to Azure Files, Blob Storage and Azure NetApp Files", "url": "https://learn.microsoft.com/en-us/azure/storage/common/nfs-comparison" }
+  ]
+}

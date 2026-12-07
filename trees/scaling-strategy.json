@@ -1,0 +1,490 @@
+{
+  "id": "scaling-strategy",
+  "title": "Choose a scaling strategy",
+  "category": "performance",
+  "summary": "Pick between scaling up, scaling out, scale to zero, scheduled, predictive and event-driven scaling, load leveling and deployment stamps, and the Azure mechanism for each.",
+  "intro": "Use this tree when a design says only that the workload will autoscale, or when a component cannot keep up. Scaling the wrong tier moves the bottleneck without removing it, so start by locating the constraint with a load test or production telemetry. You need the load shape over a day and a week, how long a new instance takes to become ready, and whether instances hold state.",
+  "assumptions": [
+    "The bottleneck has been measured, not guessed.",
+    "The application handles instances being added and removed: graceful shutdown, health probes and retry on the client.",
+    "Limits quoted in results come from Microsoft Learn at the time of writing. Check the linked page for current values."
+  ],
+  "start": "q_bottleneck",
+  "nodes": {
+    "q_bottleneck": {
+      "type": "question",
+      "text": "Where is the bottleneck you need to scale past?",
+      "help": "Look at which resource saturates first under load: instance CPU or memory, database resource use, or errors and throttling from something the workload calls.",
+      "options": [
+        { "label": "Application compute", "next": "q_stateless" },
+        { "label": "Database or data store", "next": "q_db_kind" },
+        { "label": "A downstream dependency or quota", "next": "r_backpressure" },
+        { "label": "A platform, subscription or region limit", "next": "r_stamps" }
+      ]
+    },
+    "q_stateless": {
+      "type": "question",
+      "text": "Can any instance serve any request, with no in-process session, local files or sticky state?",
+      "help": "Session affinity, in-memory caches that must be consistent, local disk writes and singleton background jobs all block clean scale-out.",
+      "options": [
+        { "label": "Yes, instances are interchangeable", "next": "q_load_shape" },
+        { "label": "No, instances hold state", "next": "r_vertical" }
+      ]
+    },
+    "q_load_shape": {
+      "type": "question",
+      "text": "What does the load look like over time?",
+      "options": [
+        { "label": "Steady, with slow growth", "next": "r_fixed_rightsized" },
+        { "label": "A daily or weekly cycle", "next": "q_startup" },
+        { "label": "Unpredictable spikes", "next": "q_startup_spiky" },
+        { "label": "Event or queue driven, often idle", "next": "q_idle_latency" }
+      ]
+    },
+    "q_startup": {
+      "type": "question",
+      "text": "How long does a new instance take from scale decision to serving traffic?",
+      "help": "Include provisioning, image pull, application start, cache warm-up and health probe success, not just boot time.",
+      "options": [
+        { "label": "Seconds to about a minute", "next": "r_metric_autoscale" },
+        { "label": "Several minutes or more", "next": "q_vmss_predictive" }
+      ]
+    },
+    "q_vmss_predictive": {
+      "type": "question",
+      "text": "Does the workload run on Virtual Machine Scale Sets with CPU-driven load that repeats day to day?",
+      "help": "Predictive autoscale is a Virtual Machine Scale Sets feature that forecasts average CPU percentage from history.",
+      "options": [
+        { "label": "Yes", "next": "r_predictive" },
+        { "label": "No", "next": "r_scheduled" }
+      ]
+    },
+    "q_startup_spiky": {
+      "type": "question",
+      "text": "Can new instances be ready before users notice the spike?",
+      "help": "If the spike arrives in seconds and instances take minutes, reactive autoscale will always be late.",
+      "options": [
+        { "label": "Yes, instances start in seconds", "next": "r_event_autoscale" },
+        { "label": "No, start-up is too slow", "next": "r_headroom_buffer" }
+      ]
+    },
+    "q_idle_latency": {
+      "type": "question",
+      "text": "Is a cold start acceptable on the first request or message after an idle period?",
+      "options": [
+        { "label": "Yes", "next": "r_scale_to_zero" },
+        { "label": "No, the first response must be fast", "next": "r_headroom_buffer" }
+      ]
+    },
+    "q_db_kind": {
+      "type": "question",
+      "text": "Which kind of data store is the bottleneck?",
+      "options": [
+        { "label": "Relational: Azure SQL, PostgreSQL, MySQL", "next": "q_db_read_write" },
+        { "label": "Azure Cosmos DB", "next": "r_cosmos_autoscale" }
+      ]
+    },
+    "q_db_read_write": {
+      "type": "question",
+      "text": "What is the pressure on the relational database?",
+      "help": "Check queries and indexes first. Scaling a database to compensate for a missing index is the most expensive fix available.",
+      "options": [
+        { "label": "Mostly reads", "next": "r_read_replicas" },
+        { "label": "Writes or size beyond one server", "next": "r_hyperscale_or_shard" },
+        { "label": "Intermittent or unpredictable use", "next": "r_sql_serverless" }
+      ]
+    },
+    "r_backpressure": {
+      "type": "result",
+      "title": "Do not scale out: level the load and apply back-pressure",
+      "summary": "When the limit is a dependency, adding callers makes it worse. Put a queue in front of the constrained call, cap concurrency to what the dependency can take, and shed or defer excess load.",
+      "why": [
+        "The constraint is outside the compute tier, so more instances only raise the request rate against it",
+        "A queue turns a spike into a backlog that drains at the dependency's pace",
+        "Throttling and rate limiting protect the dependency and keep the rest of the system responsive"
+      ],
+      "tradeoffs": [
+        "The operation becomes asynchronous, so callers need a status endpoint or notification",
+        "A message broker is a stateful component that must itself be reliable",
+        "Backlog age becomes a service level indicator to watch"
+      ],
+      "watch": [
+        "Scale consumers on queue length but cap the maximum at the dependency's limit",
+        "Retries without back-off and jitter turn throttling into a retry storm",
+        "For model endpoints, tokens-per-minute quota is the limit. Use a gateway with token rate limiting or spillover rather than more replicas",
+        "Ask for a quota increase or a higher tier in parallel. It is sometimes the cheapest fix"
+      ],
+      "alternatives": [
+        { "name": "Cache the dependency's responses", "when": "Many calls ask for the same data and some staleness is acceptable." },
+        { "name": "Bulkhead per consumer", "when": "One caller is using the whole quota and starving others." }
+      ],
+      "links": [
+        { "text": "Queue-Based Load Leveling pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling" },
+        { "text": "Throttling pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/throttling" }
+      ],
+      "guide": "performance"
+    },
+    "r_stamps": {
+      "type": "result",
+      "title": "Scale by deployment stamps",
+      "summary": "When a single deployment hits subscription, service or regional limits, stop growing it. Define a scale unit that is tested to a known capacity and deploy more copies, routing tenants or users to a stamp.",
+      "why": [
+        "Every service has a ceiling that a redesign or a second deployment is needed to pass",
+        "A stamp has a known, load-tested capacity, so growth becomes adding units",
+        "Stamps limit blast radius and allow staged rollouts"
+      ],
+      "tradeoffs": [
+        "A routing layer and a tenant-to-stamp map are needed",
+        "Cross-stamp queries and reporting become harder",
+        "More deployments to operate, patch and pay base fees for"
+      ],
+      "watch": [
+        "Size the scale unit on the first component to saturate, and scale all components of the unit together",
+        "Spread stamps across subscriptions if subscription limits are the constraint",
+        "Automate stamp creation fully. A stamp built by hand is a snowflake"
+      ],
+      "alternatives": [
+        { "name": "Partition the data only", "when": "Compute scales fine and the limit is a single database or storage account." }
+      ],
+      "links": [
+        { "text": "Deployment Stamps pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/deployment-stamp" },
+        { "text": "Architecture strategies for optimizing scaling and partitioning", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/scale-partition" }
+      ],
+      "guide": "architecture-styles"
+    },
+    "r_vertical": {
+      "type": "result",
+      "title": "Scale up now, and plan to move state out",
+      "summary": "A stateful instance can only grow by getting bigger. Move to a larger or better-suited SKU as a short-term fix, and externalize session and cache state to a store such as Azure Managed Redis so that the tier can scale out later.",
+      "why": [
+        "Scale-out needs interchangeable instances, which the application does not have yet",
+        "A larger SKU needs no code change"
+      ],
+      "tradeoffs": [
+        "Resizing causes a restart, so it cannot follow load through the day",
+        "There is a largest size, and cost rises faster than capacity near the top",
+        "One big instance is a single point of failure"
+      ],
+      "watch": [
+        "Pick the family for the constraint: memory optimized for memory pressure, compute optimized for CPU, storage optimized for local I/O",
+        "VM size caps disk IOPS and throughput as well as CPU",
+        "Session affinity at the load balancer is a workaround, not statelessness. It breaks on scale-in and failover"
+      ],
+      "alternatives": [
+        { "name": "Scale out with session affinity", "when": "State is per-user session only and losing it on instance loss is tolerable." }
+      ],
+      "links": [
+        { "text": "Virtual machine sizes overview", "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/overview" },
+        { "text": "Architecture strategies for optimizing scaling and partitioning", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/scale-partition" }
+      ],
+      "guide": "performance"
+    },
+    "r_fixed_rightsized": {
+      "type": "result",
+      "title": "Fixed, rightsized capacity with a safety autoscale rule",
+      "summary": "For steady load, run a fixed instance count sized from a load test, spread across zones, and add a simple autoscale rule as a safety net. Cover it with a reservation or savings plan.",
+      "why": [
+        "Steady load gains little from elaborate scaling and loses stability from flapping",
+        "Predictable capacity is the best fit for commitment discounts"
+      ],
+      "tradeoffs": [
+        "Headroom for failures and growth is paid for all the time",
+        "Capacity reviews have to be scheduled because nothing adjusts on its own"
+      ],
+      "watch": [
+        "Size for the loss of one zone or instance at peak, not for the average",
+        "Set an upper limit on the safety rule so a fault or abuse cannot scale without bound",
+        "Revisit sizing when a release changes the cost per request"
+      ],
+      "alternatives": [
+        { "name": "Metric autoscale with a higher minimum", "when": "Growth is fast enough that manual reviews would lag." }
+      ],
+      "links": [
+        { "text": "Architecture strategies for capacity planning", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/capacity-planning" }
+      ],
+      "guide": "performance"
+    },
+    "r_metric_autoscale": {
+      "type": "result",
+      "title": "Reactive metric autoscale",
+      "summary": "Scale out and in on a metric that tracks demand: Azure Monitor autoscale on scale sets and App Service, the Horizontal Pod Autoscaler with cluster autoscaler or node auto-provisioning on AKS, or HTTP concurrency rules on Container Apps.",
+      "why": [
+        "Instances start fast enough to follow a gradual daily ramp",
+        "Capacity tracks demand, so off-peak hours cost less"
+      ],
+      "tradeoffs": [
+        "Always slightly behind demand, so a margin is needed",
+        "Scaling events restart work in flight unless shutdown is graceful",
+        "Badly tuned rules flap, adding and removing instances in a loop"
+      ],
+      "watch": [
+        "Scale on a metric that leads saturation, such as requests per instance or queue length, not only CPU",
+        "Keep a clear gap between scale-out and scale-in thresholds and scale in slowly",
+        "On AKS, pods scale first and nodes follow. Node provisioning time is the real delay",
+        "App Service rule-based autoscale needs Standard tier or above. Automatic scaling needs Premium v2 to v4"
+      ],
+      "alternatives": [
+        { "name": "Scheduled scaling on top", "when": "The morning ramp is steeper than reactive rules can follow." }
+      ],
+      "links": [
+        { "text": "Autoscaling guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/auto-scaling" },
+        { "text": "Scaling options for applications in AKS", "url": "https://learn.microsoft.com/en-us/azure/aks/concepts-scale" }
+      ],
+      "guide": "performance"
+    },
+    "r_predictive": {
+      "type": "result",
+      "title": "Predictive autoscale on Virtual Machine Scale Sets",
+      "summary": "Turn on predictive autoscale so that instances are added ahead of the forecast CPU ramp, and keep reactive rules for the unexpected. Run it in forecast-only mode first to check the predictions.",
+      "why": [
+        "Slow-starting instances need to be launched before the load arrives",
+        "The load repeats daily, which is what the forecast is built on"
+      ],
+      "tradeoffs": [
+        "Predictive autoscale scales out only. Scale-in still comes from standard rules",
+        "It forecasts average CPU percentage only, so workloads limited by memory or connections do not benefit",
+        "A change in usage pattern makes the forecast wrong until history catches up"
+      ],
+      "watch": [
+        "It needs at least seven days of history before it produces predictions",
+        "Set the pre-launch time to cover real start-up, including application warm-up",
+        "Standby pools on Flexible scale sets cut start-up time and can replace prediction for some workloads"
+      ],
+      "alternatives": [
+        { "name": "Scheduled scale-out", "when": "The pattern is known exactly, such as business hours, or the metric is not CPU." }
+      ],
+      "links": [
+        { "text": "Use predictive autoscale to scale out before load demands", "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-predictive" },
+        { "text": "Standby pools for Virtual Machine Scale Sets", "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/standby-pools-overview" }
+      ],
+      "guide": "compute"
+    },
+    "r_scheduled": {
+      "type": "result",
+      "title": "Scheduled scaling with a reactive rule on top",
+      "summary": "Use schedule-based autoscale profiles to raise the minimum instance count before the known peak and lower it after, with metric rules handling deviations.",
+      "why": [
+        "The peak time is known, and instances are too slow to add reactively",
+        "Schedules work with any platform that supports autoscale profiles or scripted scaling, and with any metric"
+      ],
+      "tradeoffs": [
+        "Capacity is paid for from the scheduled time whether or not the load arrives",
+        "Schedules go stale when business hours, time zones or campaigns change"
+      ],
+      "watch": [
+        "Account for daylight saving time and public holidays",
+        "Start the schedule earlier than the peak by the full warm-up time",
+        "Review schedules after each seasonal event and keep them in code"
+      ],
+      "alternatives": [
+        { "name": "KEDA cron scaler on AKS or Container Apps", "when": "The workload runs in containers and you want the schedule beside the other scale rules." }
+      ],
+      "links": [
+        { "text": "Autoscaling guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/auto-scaling" }
+      ],
+      "guide": "performance"
+    },
+    "r_event_autoscale": {
+      "type": "result",
+      "title": "Fast event-driven scale-out",
+      "summary": "Use a platform that scales in seconds on demand signals: Container Apps with HTTP or KEDA rules, Functions Flex Consumption or Premium, or App Service automatic scaling. Keep the minimum above zero for user-facing paths.",
+      "why": [
+        "These platforms add instances on concurrency or event backlog rather than on a lagging CPU average",
+        "Start-up in seconds means reactive scaling keeps up with spikes"
+      ],
+      "tradeoffs": [
+        "Per-instance and per-plan maximums cap the burst. Check them against the peak",
+        "Burst capacity is billed at consumption rates, which exceed committed rates for sustained load",
+        "Less control over the host than VMs or AKS"
+      ],
+      "watch": [
+        "Container Apps defaults to a maximum of 10 replicas. Raise it deliberately and set an upper bound",
+        "Downstream databases and APIs must survive the burst. Add connection limits and back-pressure",
+        "Keep images small and start-up work minimal, or start in seconds will not hold"
+      ],
+      "alternatives": [
+        { "name": "AKS with KEDA and node auto-provisioning", "when": "You need Kubernetes and accept that new nodes take longer than new pods." }
+      ],
+      "links": [
+        { "text": "Set scaling rules in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/scale-app" },
+        { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" },
+        { "text": "Automatic scaling in Azure App Service", "url": "https://learn.microsoft.com/en-us/azure/app-service/manage-automatic-scaling" }
+      ],
+      "guide": "containers"
+    },
+    "r_headroom_buffer": {
+      "type": "result",
+      "title": "Keep warm capacity and absorb spikes with a buffer",
+      "summary": "When instances cannot start in time, hold capacity ready: always-ready or prewarmed instances, a minimum replica count, a standby pool, or low-priority pause pods on AKS. Put a queue in front of work that can wait.",
+      "why": [
+        "Reactive scaling is too slow for the spike or the cold start is not acceptable",
+        "Warm capacity removes provisioning time from the user's request",
+        "A queue protects the system for the seconds or minutes while capacity catches up"
+      ],
+      "tradeoffs": [
+        "Warm capacity is paid for while idle",
+        "Queueing makes the path asynchronous",
+        "More settings to tune and test under load"
+      ],
+      "watch": [
+        "Functions Premium always bills at least one instance. Flex Consumption always-ready instances are billed while idle and have no free grant",
+        "Standby pools need Flexible orchestration. Deallocated pool VMs still pay for disks",
+        "Size the buffer for the spike that actually happens. Measure the largest step change in production"
+      ],
+      "alternatives": [
+        { "name": "Scheduled pre-scale", "when": "Spikes are tied to known events such as a sale or a batch arrival." },
+        { "name": "Edge caching", "when": "The spike is mostly reads of cacheable content." }
+      ],
+      "links": [
+        { "text": "Standby pools for Virtual Machine Scale Sets", "url": "https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/standby-pools-overview" },
+        { "text": "Reducing cold-start time on Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/cold-start" },
+        { "text": "Queue-Based Load Leveling pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling" }
+      ],
+      "guide": "performance"
+    },
+    "r_scale_to_zero": {
+      "type": "result",
+      "title": "Scale to zero on a consumption platform",
+      "summary": "Run event-driven and intermittent work on Container Apps consumption, Container Apps jobs or Functions Flex Consumption with a minimum of zero, scaled by event rules.",
+      "why": [
+        "Nothing is billed for compute while there is no work",
+        "Scale rules follow the event source, such as queue length, directly"
+      ],
+      "tradeoffs": [
+        "The first request or message after idle waits for a cold start",
+        "Per-second consumption rates cost more than provisioned capacity at sustained high use"
+      ],
+      "watch": [
+        "On Container Apps, CPU and memory scale rules cannot scale to zero. Use HTTP, TCP or event rules",
+        "A plain Horizontal Pod Autoscaler cannot scale to zero. On AKS use KEDA",
+        "Polling triggers and health pings can keep an app awake and defeat the saving",
+        "Functions on a Linux Consumption plan should move to Flex Consumption. Linux Consumption retires on September 30, 2028"
+      ],
+      "alternatives": [
+        { "name": "Minimum of one replica", "when": "Cold start hurts a user-facing path." }
+      ],
+      "links": [
+        { "text": "Set scaling rules in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/scale-app" },
+        { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+      ],
+      "guide": "containers"
+    },
+    "r_cosmos_autoscale": {
+      "type": "result",
+      "title": "Cosmos DB: fix the partition key, then autoscale throughput",
+      "summary": "Check for a hot partition first, because throughput is divided across partitions. With an even key, use autoscale throughput for variable load, manual throughput with reserved capacity for steady load, and serverless for small intermittent workloads.",
+      "why": [
+        "Request rate errors on Cosmos DB usually come from one partition, not from total throughput",
+        "Autoscale moves between a tenth of the maximum and the maximum without intervention"
+      ],
+      "tradeoffs": [
+        "Autoscale has a higher unit rate than manual throughput in single-write-region accounts",
+        "Changing a partition key means migrating the container",
+        "Stronger consistency levels cost more request units per read"
+      ],
+      "watch": [
+        "A logical partition holds up to 20 GB and a physical partition serves up to 10,000 request units per second",
+        "A small rate of 429 responses with acceptable latency is normal. The SDK retries them",
+        "Burst capacity is best effort and not guaranteed",
+        "Each added region multiplies provisioned throughput cost"
+      ],
+      "alternatives": [
+        { "name": "Integrated cache on a dedicated gateway", "when": "The load is repeated point reads and queries that tolerate session or eventual consistency." }
+      ],
+      "links": [
+        { "text": "Provisioned throughput with autoscale in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/provision-throughput-autoscale" },
+        { "text": "Partitioning and horizontal scaling in Azure Cosmos DB", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/partitioning" },
+        { "text": "Diagnose and troubleshoot request rate too large exceptions", "url": "https://learn.microsoft.com/en-us/azure/cosmos-db/troubleshoot-request-rate-too-large" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_read_replicas": {
+      "type": "result",
+      "title": "Offload reads: replicas, caching and query separation",
+      "summary": "Send read-only traffic to replicas, such as read scale-out and named replicas in Azure SQL or read replicas in PostgreSQL and MySQL flexible server, and cache hot results. Keep writes on the primary.",
+      "why": [
+        "Read-heavy load can be spread without partitioning the data",
+        "The primary keeps its capacity for writes"
+      ],
+      "tradeoffs": [
+        "Replicas lag the primary, so reads can be stale",
+        "Each replica is billed as its own compute",
+        "The application must route read and write connections separately"
+      ],
+      "watch": [
+        "Read-your-own-writes flows must go to the primary",
+        "Monitor replica lag and alert on it",
+        "Hyperscale supports up to 30 named replicas. Check the tier limits for the engine you use"
+      ],
+      "alternatives": [
+        { "name": "Materialized view or CQRS read model", "when": "Reads need a different shape from the write model, not just more copies." }
+      ],
+      "links": [
+        { "text": "Read queries on replicas in Azure SQL", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/read-scale-out" },
+        { "text": "Hyperscale service tier", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tier-hyperscale" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_hyperscale_or_shard": {
+      "type": "result",
+      "title": "Scale storage and compute separately, then partition",
+      "summary": "Move to an architecture that separates storage from compute, such as Azure SQL Database Hyperscale, and scale the primary up. If write volume still exceeds one primary, partition the data across databases by tenant or key.",
+      "why": [
+        "Hyperscale removes the size ceiling of the other Azure SQL tiers and scales compute quickly",
+        "Sharding is the only way past the write capacity of a single primary"
+      ],
+      "tradeoffs": [
+        "Sharding adds routing, rebalancing and cross-shard query problems that never go away",
+        "Scaling the primary still causes a brief connection drop",
+        "Hyperscale has its own pricing and does not accept Azure Hybrid Benefit for new databases"
+      ],
+      "watch": [
+        "Exhaust query tuning, indexing and batching of writes before partitioning",
+        "Choose the shard key for even distribution and for the queries that must stay within one shard",
+        "Use retry logic for the switchover when scaling"
+      ],
+      "alternatives": [
+        { "name": "A store that partitions for you", "when": "The data model suits a horizontally partitioned database such as Azure Cosmos DB." }
+      ],
+      "links": [
+        { "text": "Hyperscale service tier", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/service-tier-hyperscale" },
+        { "text": "Sharding pattern", "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/sharding" }
+      ],
+      "guide": "data-stores"
+    },
+    "r_sql_serverless": {
+      "type": "result",
+      "title": "Serverless database compute, or an elastic pool for many databases",
+      "summary": "For a single database with intermittent use, the Azure SQL serverless tier scales vCores within a range and can pause when idle. For many small databases with uncorrelated peaks, share capacity in an elastic pool.",
+      "why": [
+        "Compute follows the load automatically without a scaling operation",
+        "Pooled databases share one set of resources, so peaks at different times do not each need their own capacity"
+      ],
+      "tradeoffs": [
+        "Resuming from auto-pause takes around a minute, during which the first connection fails or waits",
+        "Per-second serverless rates exceed provisioned rates at sustained high use",
+        "Databases in a pool can starve each other without per-database limits"
+      ],
+      "watch": [
+        "Auto-pause is defeated by anything that keeps a connection open, including monitoring",
+        "Auto-pause and resume for serverless Hyperscale is in preview",
+        "An elastic pool bills at its configured size for every hour it exists"
+      ],
+      "alternatives": [
+        { "name": "Provisioned tier with reserved capacity", "when": "The database is busy most of the day." }
+      ],
+      "links": [
+        { "text": "Serverless compute tier for Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/serverless-tier-overview" },
+        { "text": "Elastic pools in Azure SQL Database", "url": "https://learn.microsoft.com/en-us/azure/azure-sql/database/elastic-pool-overview" }
+      ],
+      "guide": "data-stores"
+    }
+  },
+  "sources": [
+    { "text": "Architecture strategies for optimizing scaling and partitioning", "url": "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/scale-partition" },
+    { "text": "Autoscaling guidance", "url": "https://learn.microsoft.com/en-us/azure/architecture/best-practices/auto-scaling" },
+    { "text": "Use predictive autoscale to scale out before load demands", "url": "https://learn.microsoft.com/en-us/azure/azure-monitor/autoscale/autoscale-predictive" },
+    { "text": "Set scaling rules in Azure Container Apps", "url": "https://learn.microsoft.com/en-us/azure/container-apps/scale-app" },
+    { "text": "Azure Functions scale and hosting", "url": "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale" }
+  ]
+}

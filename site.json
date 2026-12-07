@@ -1,0 +1,151 @@
+{
+  "title": "Azure Architecture Field Guide",
+  "tagline": "Decision support for reviewing and designing Azure, Entra and AI workloads",
+  "sections": [
+    {
+      "title": "Start here",
+      "pages": [
+        { "slug": "home", "title": "Overview" },
+        { "slug": "review-method", "title": "How to review an architecture" },
+        { "slug": "whats-changed", "title": "What changed since AZ-305" },
+        { "slug": "checklists", "title": "Checklists and templates" },
+        { "slug": "glossary", "title": "Glossary" }
+      ]
+    },
+    {
+      "title": "Foundations",
+      "pages": [
+        { "slug": "waf-overview", "title": "Well-Architected Framework" },
+        { "slug": "architecture-styles", "title": "Architecture styles and design principles" },
+        { "slug": "patterns", "title": "Cloud design patterns" },
+        { "slug": "antipatterns", "title": "Antipatterns" },
+        { "slug": "governance-landing-zones", "title": "Governance and landing zones" }
+      ]
+    },
+    {
+      "title": "Reliability and DR",
+      "pages": [
+        { "slug": "reliability-fundamentals", "title": "Reliability fundamentals" },
+        { "slug": "dr-strategies", "title": "Disaster recovery strategies" },
+        { "slug": "service-resiliency-matrix", "title": "Service resiliency matrix" },
+        { "slug": "backup-recovery", "title": "Backup and recovery" }
+      ]
+    },
+    {
+      "title": "Application platform",
+      "pages": [
+        { "slug": "compute", "title": "Compute services" },
+        { "slug": "containers", "title": "Containers: AKS, Container Apps and more" },
+        { "slug": "messaging", "title": "Messaging and eventing" },
+        { "slug": "integration", "title": "APIs, workflows and integration" }
+      ]
+    },
+    {
+      "title": "Data",
+      "pages": [
+        { "slug": "data-stores", "title": "Databases and data stores" },
+        { "slug": "storage", "title": "Storage" },
+        { "slug": "analytics", "title": "Analytics platforms" }
+      ]
+    },
+    {
+      "title": "Networking",
+      "pages": [
+        { "slug": "network-topology", "title": "Network topology: hub-spoke and Virtual WAN" },
+        { "slug": "hybrid-connectivity", "title": "Hybrid connectivity" },
+        { "slug": "network-security", "title": "Network security and inspection" },
+        { "slug": "load-balancing", "title": "Load balancing and application delivery" },
+        { "slug": "private-connectivity", "title": "Private connectivity to PaaS" },
+        { "slug": "dns", "title": "DNS design" }
+      ]
+    },
+    {
+      "title": "Identity and security",
+      "pages": [
+        { "slug": "identity", "title": "Identity with Microsoft Entra" },
+        { "slug": "security", "title": "Security architecture" },
+        { "slug": "data-protection", "title": "Data protection and key management" }
+      ]
+    },
+    {
+      "title": "AI workloads",
+      "pages": [
+        { "slug": "ai-overview", "title": "Microsoft AI platform landscape" },
+        { "slug": "ai-models", "title": "Models, deployment types and capacity" },
+        { "slug": "ai-architecture", "title": "AI workload architecture" },
+        { "slug": "ai-rag", "title": "RAG and knowledge retrieval" },
+        { "slug": "ai-agents", "title": "Agents and orchestration" }
+      ]
+    },
+    {
+      "title": "Cost, performance and operations",
+      "pages": [
+        { "slug": "cost-optimization", "title": "Cost optimization" },
+        { "slug": "cost-by-service", "title": "Cost levers by service" },
+        { "slug": "performance", "title": "Performance efficiency" },
+        { "slug": "operations", "title": "Operational excellence" }
+      ]
+    }
+  ],
+  "categories": {
+    "architecture": "Architecture",
+    "reliability": "Reliability and DR",
+    "networking": "Networking",
+    "data": "Data",
+    "ai": "AI solutions",
+    "security": "Security",
+    "cost": "Cost efficiency",
+    "performance": "Performance",
+    "operations": "Operations"
+  },
+  "trees": {
+    "architecture-style": "architecture",
+    "landing-zone-placement": "architecture",
+    "modernization-pattern": "architecture",
+    "compute-selection": "architecture",
+    "container-platform": "architecture",
+    "functions-hosting-plan": "architecture",
+    "messaging-selection": "architecture",
+    "integration-service": "architecture",
+    "workload-criticality": "reliability",
+    "availability-design": "reliability",
+    "dr-strategy": "reliability",
+    "backup-strategy": "reliability",
+    "resilience-pattern": "reliability",
+    "network-topology": "networking",
+    "hybrid-connectivity": "networking",
+    "egress-design": "networking",
+    "load-balancer-selection": "networking",
+    "dns-design": "networking",
+    "data-store-selection": "data",
+    "relational-database": "data",
+    "storage-selection": "data",
+    "analytics-platform": "data",
+    "data-consistency-pattern": "data",
+    "ai-build-approach": "ai",
+    "ai-model-selection": "ai",
+    "ai-deployment-type": "ai",
+    "ai-hosting-compute": "ai",
+    "ai-customization": "ai",
+    "ai-vector-store": "ai",
+    "ai-agent-orchestration": "ai",
+    "ai-security-isolation": "ai",
+    "ai-capacity-resilience": "ai",
+    "firewall-inspection": "security",
+    "private-access": "security",
+    "edge-protection": "security",
+    "workload-identity": "security",
+    "user-identity": "security",
+    "key-management": "security",
+    "security-controls": "security",
+    "cost-commitment": "cost",
+    "cost-triage": "cost",
+    "cost-vs-reliability": "cost",
+    "storage-tier-redundancy": "cost",
+    "api-management-tier": "cost",
+    "scaling-strategy": "performance",
+    "caching-strategy": "performance",
+    "performance-triage": "performance",
+    "deployment-strategy": "operations"
+  }
+}

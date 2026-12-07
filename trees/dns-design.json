@@ -1,0 +1,597 @@
+{
+  "id": "dns-design",
+  "title": "Choose a DNS design for private and hybrid resolution",
+  "category": "networking",
+  "summary": "Pick the hybrid DNS pattern and the components that go with it: zone placement, resolver placement, and who forwards to whom.",
+  "intro": "Use this tree when a landing zone or workload uses private endpoints or needs name resolution between Azure and on-premises. Know your topology, whether on-premises DNS is a mandated authority, and whether workloads must survive loss of the WAN.",
+  "assumptions": [
+    "Private endpoints are in use or planned.",
+    "On-premises DNS servers can create conditional forwarders.",
+    "Private DNS zones for Private Link use the Microsoft recommended zone names."
+  ],
+  "start": "q_state",
+  "nodes": {
+    "q_state": {
+      "type": "question",
+      "text": "What are you working on?",
+      "help": "Mixed means virtual networks that use different DNS servers, duplicate private zones with the same name, or private endpoint names that resolve differently depending on where you ask.",
+      "options": [
+        {
+          "label": "A new or already consistent environment",
+          "next": "q_hybrid"
+        },
+        {
+          "label": "An existing estate with mixed DNS settings",
+          "next": "r_converge"
+        }
+      ]
+    },
+    "q_hybrid": {
+      "type": "question",
+      "text": "Is there hybrid name resolution: on-premises clients resolving Azure private names, or Azure workloads resolving on-premises names?",
+      "options": [
+        {
+          "label": "Yes, either direction",
+          "next": "q_onprem_dependency"
+        },
+        {
+          "label": "No, Azure only",
+          "next": "q_cloud_shared"
+        }
+      ]
+    },
+    "q_cloud_shared": {
+      "type": "question",
+      "text": "Are private endpoints or private DNS zones shared across more than one virtual network?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_central_zones_linked"
+        },
+        {
+          "label": "No, one virtual network",
+          "next": "r_azure_default"
+        }
+      ]
+    },
+    "q_onprem_dependency": {
+      "type": "question",
+      "text": "Must Azure workloads keep resolving Azure names when the WAN link or on-premises DNS is unavailable?",
+      "help": "If any workload has a recovery plan that assumes loss of the on-premises datacenter, the answer is Yes.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_region_independence"
+        },
+        {
+          "label": "No, on-premises DNS is the mandated authority",
+          "next": "q_dns_in_azure"
+        }
+      ]
+    },
+    "q_dns_in_azure": {
+      "type": "question",
+      "text": "Can you run DNS servers or domain controllers in each Azure region as part of the on-premises DNS estate?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_onprem_dns_in_azure"
+        },
+        {
+          "label": "No, virtual networks must point across the WAN",
+          "next": "r_onprem_centric_wan"
+        }
+      ]
+    },
+    "q_region_independence": {
+      "type": "question",
+      "text": "Does the same PaaS resource have private endpoints in more than one region, with each region required to work if the other is down?",
+      "help": "This is about one resource reached through two endpoints, for example one key vault used from two regions. A separate resource per region does not create a naming conflict.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_regional_zones"
+        },
+        {
+          "label": "No",
+          "next": "q_topology"
+        }
+      ]
+    },
+    "q_topology": {
+      "type": "question",
+      "text": "What is the network topology?",
+      "help": "A DNS Private Resolver lives in a virtual network. It cannot be deployed in a Virtual WAN hub, and a virtual hub cannot be linked to private DNS zones.",
+      "options": [
+        {
+          "label": "Hub-and-spoke with virtual networks you manage",
+          "next": "q_firewall_fqdn"
+        },
+        {
+          "label": "Azure Virtual WAN",
+          "next": "q_vwan_secured"
+        }
+      ]
+    },
+    "q_firewall_fqdn": {
+      "type": "question",
+      "text": "Does a hub firewall use FQDN-based network rules, or should it see and log DNS queries from spokes?",
+      "help": "FQDN filtering in Azure Firewall network rules requires DNS proxy, and clients should use the firewall as their DNS server so both resolve the same address.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_hub_fw_proxy_resolver"
+        },
+        {
+          "label": "No",
+          "next": "q_spoke_independence"
+        }
+      ]
+    },
+    "q_spoke_independence": {
+      "type": "question",
+      "text": "Should spokes keep resolving Azure names if the hub resolver or the path to it is unavailable?",
+      "options": [
+        {
+          "label": "Yes, spokes should not depend on the hub",
+          "next": "r_distributed_resolver"
+        },
+        {
+          "label": "No, one central resolution path is preferred",
+          "next": "r_centralized_resolver"
+        }
+      ]
+    },
+    "q_vwan_secured": {
+      "type": "question",
+      "text": "Is the virtual hub a secured hub with Azure Firewall inspecting private traffic?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_vwan_extension_fw"
+        },
+        {
+          "label": "No",
+          "next": "r_vwan_extension_resolver"
+        }
+      ]
+    },
+    "r_converge": {
+      "type": "result",
+      "title": "Inventory, choose a target pattern, then converge in waves",
+      "summary": "Do not design new components yet. First map how each virtual network and each location resolves private endpoint names, pick one target pattern, and migrate spokes to it with an end date.",
+      "why": [
+        "Inconsistent resolution is the usual root cause of private endpoint incidents: the same name returns different addresses in different places.",
+        "Adding a resolver or more zones to a mixed estate without a target adds one more variant."
+      ],
+      "tradeoffs": [
+        "Migration needs restarts or lease renewals when virtual network DNS settings change, so it needs change windows.",
+        "A deny policy for local privatelink zones blocks teams until the central alternative exists."
+      ],
+      "watch": [
+        "Inventory virtual network DNS server settings with Azure Resource Graph and group by value.",
+        "List private DNS zones across subscriptions and look for duplicate names, then list their virtual network links.",
+        "Resolve a fixed set of private endpoint names from every spoke, region and on-premises site and compare answers.",
+        "Search DNS logs for public address answers to names that have private endpoints.",
+        "Run this tree again as a new environment to choose the target."
+      ],
+      "alternatives": [
+        {
+          "name": "Leave as is",
+          "when": "Never. A transitional state without an end date becomes permanent."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private Link and DNS integration at scale",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+        },
+        {
+          "text": "Azure private endpoint DNS integration scenarios",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns-integration"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_azure_default": {
+      "type": "result",
+      "title": "Azure-provided DNS with private zones linked to the virtual network",
+      "summary": "Keep the default Azure-provided DNS and link the private DNS zones you need directly to the virtual network. No resolver is required.",
+      "why": [
+        "With no hybrid resolution and one virtual network, Azure-provided DNS answers from linked private zones and public DNS without extra components.",
+        "Nothing to deploy, patch or pay for beyond the zones."
+      ],
+      "tradeoffs": [
+        "No conditional forwarding and no path for on-premises clients. Adding hybrid later means adding a resolver."
+      ],
+      "watch": [
+        "Use the exact recommended zone name for each private endpoint service.",
+        "Let DNS zone groups create the records instead of manual A records."
+      ],
+      "alternatives": [
+        {
+          "name": "Central zones with a resolver",
+          "when": "More virtual networks or on-premises connectivity are planned."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Azure Private DNS?",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/private-dns-overview"
+        },
+        {
+          "text": "Azure private endpoint DNS configuration",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_central_zones_linked": {
+      "type": "result",
+      "title": "Central private zones linked to each virtual network, with policy-driven records",
+      "summary": "Host each privatelink zone once in a central subscription, link it to every virtual network that needs it, and use Azure Policy to create the DNS zone group on each private endpoint. Keep Azure-provided DNS on the virtual networks.",
+      "why": [
+        "One zone per name gives every virtual network the same answer.",
+        "Without hybrid resolution there is nothing to forward, so a resolver is optional."
+      ],
+      "tradeoffs": [
+        "Every virtual network needs a link to every zone it uses, up to the documented link limit per zone.",
+        "If a firewall with DNS proxy is added later, zones must also be resolvable from the firewall's network."
+      ],
+      "watch": [
+        "Deny creation of privatelink zones outside the central subscription once the central zones exist.",
+        "A linked privatelink zone is authoritative for all names under it. Consider fallback to internet on links where some resources have no private endpoint."
+      ],
+      "alternatives": [
+        {
+          "name": "Centralized resolver with spokes pointing at it",
+          "when": "You want one link per zone and are willing to add a DNS Private Resolver."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private Link and DNS integration at scale",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+        },
+        {
+          "text": "Fallback to internet for Azure Private DNS zones",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/private-dns-fallback"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_onprem_dns_in_azure": {
+      "type": "result",
+      "title": "On-premises-centric with DNS servers in each Azure region",
+      "summary": "Virtual networks use DNS servers or domain controllers placed in Azure, which belong to the corporate DNS estate. Those servers forward Azure public service zones to a DNS Private Resolver inbound endpoint or to Azure-provided DNS in their own region.",
+      "why": [
+        "Keeps a single corporate DNS authority while removing the WAN from the lookup path for Azure names.",
+        "Azure workloads keep resolving Azure names if the WAN fails, provided the in-region servers forward locally."
+      ],
+      "tradeoffs": [
+        "You operate DNS virtual machines in every region.",
+        "Each new Azure service type still needs a forwarder added, or lookups return public addresses and bypass private endpoints silently."
+      ],
+      "watch": [
+        "Forward the public zone name, such as blob.core.windows.net, not the privatelink name.",
+        "Servers in Azure can forward to 168.63.129.16 only if their virtual network is linked to the private zones. Otherwise forward to a resolver inbound endpoint.",
+        "Monitor for public answers to private endpoint names."
+      ],
+      "alternatives": [
+        {
+          "name": "Azure-centric centralized resolver",
+          "when": "The mandate can change. It removes the server estate and the per-service forwarder risk for Azure workloads."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Azure DNS Private Resolver?",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+        },
+        {
+          "text": "Azure private endpoint DNS configuration",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_onprem_centric_wan": {
+      "type": "result",
+      "title": "On-premises-centric across the WAN, with documented risk",
+      "summary": "Virtual networks point at on-premises DNS servers, which forward Azure public service zones to a DNS Private Resolver inbound endpoint. This works, but record its dependencies as accepted risks.",
+      "why": [
+        "Meets a mandate that on-premises DNS is the only authority when no DNS servers can be placed in Azure.",
+        "The resolver inbound endpoint gives on-premises servers a target that can see the private zones."
+      ],
+      "tradeoffs": [
+        "Every lookup by an Azure workload depends on the WAN and on-premises DNS, including Azure-to-Azure dependencies. Latency is added to uncached lookups.",
+        "Azure workloads cannot survive loss of the WAN or the on-premises datacenter, whatever their own recovery design says.",
+        "A missing forwarder returns a public address. Traffic then follows the default route and bypasses the private endpoint with no error on the private side."
+      ],
+      "watch": [
+        "Maintain the list of forwarded public zones as code and add zones before a service is adopted.",
+        "Deploy a resolver per region and list both inbound endpoints on the on-premises forwarders.",
+        "Test resolution from workload subnets and check the answer is a private address.",
+        "Injected platform services such as AKS, Application Gateway and SQL Managed Instance inherit the same dependency."
+      ],
+      "alternatives": [
+        {
+          "name": "DNS servers in each Azure region",
+          "when": "Any budget or policy room exists. It removes the WAN from the lookup path."
+        },
+        {
+          "name": "Azure-centric centralized resolver",
+          "when": "Workloads have recovery objectives that assume on-premises can be lost."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Azure DNS Private Resolver?",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+        },
+        {
+          "text": "Azure private endpoint DNS integration scenarios",
+          "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns-integration"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_regional_zones": {
+      "type": "result",
+      "title": "Azure-centric with a resolver and privatelink zone instance per region",
+      "summary": "Deploy a DNS Private Resolver in each region and keep a separate instance of each affected privatelink zone per region, linked only to that region's resolver network. Each region registers its own private endpoint address for the shared resource.",
+      "why": [
+        "A zone holds one record set per name, so two endpoints for one resource cannot both be registered in a single global zone.",
+        "Each region resolves to its local endpoint and keeps working with no record change when the other region fails."
+      ],
+      "tradeoffs": [
+        "More zones and links to manage, and policies must target the right zone instance per region.",
+        "On-premises gets the answer of whichever region's resolver it asks, so forwarder order decides which endpoint on-premises uses."
+      ],
+      "watch": [
+        "A virtual network cannot link to two zones with the same name. Keep regional link sets strictly separate.",
+        "Microsoft notes that multi-region record handling of this kind needs manual maintenance. Automate and test it.",
+        "Use the single global zone for resources that exist once per region with their own names."
+      ],
+      "alternatives": [
+        {
+          "name": "One global zone with a record switch at failover",
+          "when": "Simplicity matters more than region independence and a scripted record change is acceptable."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private Link and DNS integration at scale",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+        },
+        {
+          "text": "Set up DNS failover using private resolvers",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/tutorial-dns-private-resolver-failover"
+        },
+        {
+          "text": "Resiliency in Azure DNS Private Zones",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/private-dns-resiliency"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_hub_fw_proxy_resolver": {
+      "type": "result",
+      "title": "Azure-centric: firewall DNS proxy in front of a hub DNS Private Resolver",
+      "summary": "Spokes use the hub firewall's private address as DNS. The firewall, with DNS proxy enabled, forwards to the DNS Private Resolver inbound endpoint. Central privatelink zones are linked to the resolver's network, a forwarding ruleset sends corporate names on-premises, and on-premises forwards public service zones to the inbound endpoint.",
+      "why": [
+        "DNS proxy is required for FQDN network rules and makes the firewall and clients resolve the same address.",
+        "The resolver gives one place that sees private zones and forwards corporate names.",
+        "Azure workloads do not depend on on-premises DNS for Azure names."
+      ],
+      "tradeoffs": [
+        "DNS for every spoke depends on the firewall and the resolver.",
+        "The firewall caches answers, which can delay a record change during failover."
+      ],
+      "watch": [
+        "Deploy the same pair in each region, and list both inbound endpoints on on-premises forwarders.",
+        "Restart virtual machines after changing virtual network DNS servers.",
+        "Do not link a ruleset that forwards to an inbound endpoint to the network hosting that endpoint."
+      ],
+      "alternatives": [
+        {
+          "name": "Spokes point directly at the inbound endpoint",
+          "when": "No FQDN network rules are used and DNS logging on the firewall is not needed."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall DNS settings",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall/dns-settings"
+        },
+        {
+          "text": "Private resolver architecture",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/private-resolver-architecture"
+        },
+        {
+          "text": "What is Azure DNS Private Resolver?",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_distributed_resolver": {
+      "type": "result",
+      "title": "Azure-centric, distributed: spokes keep Azure DNS and link to zones and rulesets",
+      "summary": "Spokes keep Azure-provided DNS. Link central privatelink zones and the resolver's forwarding ruleset to each spoke. The hub resolver's inbound endpoint serves on-premises, and its outbound endpoint carries forwarded corporate names.",
+      "why": [
+        "Azure names resolve in the spoke without a hop through the hub.",
+        "Spokes keep resolving Azure names if the hub resolver is unavailable."
+      ],
+      "tradeoffs": [
+        "A zone link and a ruleset link per spoke to manage, within the documented limits per zone and per ruleset.",
+        "Rulesets link only to virtual networks in the same region."
+      ],
+      "watch": [
+        "Automate links as part of spoke provisioning.",
+        "Does not combine with firewall DNS proxy as the spoke DNS server. Choose one model per spoke."
+      ],
+      "alternatives": [
+        {
+          "name": "Centralized resolver",
+          "when": "You prefer one link per zone and one resolution path to troubleshoot."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private resolver architecture",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/private-resolver-architecture"
+        },
+        {
+          "text": "Azure DNS Private Resolver endpoints and rulesets",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_centralized_resolver": {
+      "type": "result",
+      "title": "Azure-centric, centralized: spokes use the hub resolver inbound endpoint",
+      "summary": "Set each spoke's DNS server to the DNS Private Resolver inbound endpoint in the hub or a shared-services spoke. Link central privatelink zones only to the resolver's network. A ruleset forwards corporate names on-premises, and on-premises forwards public service zones to the inbound endpoint.",
+      "why": [
+        "One resolution path for every spoke and for on-premises gives consistent answers.",
+        "Zones need a link only to the resolver's network.",
+        "No DNS servers to operate, and no dependency on on-premises for Azure names."
+      ],
+      "tradeoffs": [
+        "Every lookup depends on the resolver and the peering to it.",
+        "Billed per endpoint and ruleset in every region where it is deployed."
+      ],
+      "watch": [
+        "One resolver per region. Spokes can list the other region's inbound endpoint as a second server.",
+        "Inbound and outbound endpoints each need a dedicated delegated subnet.",
+        "Restart virtual machines and injected services after changing DNS servers."
+      ],
+      "alternatives": [
+        {
+          "name": "Firewall DNS proxy in front",
+          "when": "FQDN network rules or DNS logging on the firewall are added later."
+        },
+        {
+          "name": "Distributed model",
+          "when": "Some landing zones must not depend on the hub."
+        }
+      ],
+      "links": [
+        {
+          "text": "Private resolver architecture",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/private-resolver-architecture"
+        },
+        {
+          "text": "What is Azure DNS Private Resolver?",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+        },
+        {
+          "text": "Private Link and DNS integration at scale",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_vwan_extension_fw": {
+      "type": "result",
+      "title": "Virtual WAN: resolver in a hub extension spoke behind the secured hub firewall DNS proxy",
+      "summary": "Deploy the DNS Private Resolver in a shared-services spoke connected to the virtual hub, link central privatelink zones to that spoke, set the firewall policy DNS servers to the resolver inbound endpoint with DNS proxy enabled, and point workload spokes at the firewall's private address.",
+      "why": [
+        "A virtual hub cannot host a resolver or be linked to private DNS zones.",
+        "With DNS proxy, queries reach Azure DNS from the resolver's network, so that is where zones must be linked.",
+        "Matches the Microsoft virtual hub extension pattern."
+      ],
+      "tradeoffs": [
+        "Zone links on workload spokes are not used in this model, which surprises teams used to linking their own.",
+        "DNS depends on the firewall and on the extension spoke."
+      ],
+      "watch": [
+        "Enable network policies on private endpoint subnets so traffic does not bypass the hub firewall.",
+        "Repeat the extension per hub region.",
+        "On-premises forwarders target the resolver inbound endpoint or the firewall, using public zone names."
+      ],
+      "alternatives": [
+        {
+          "name": "Resolver without firewall proxy",
+          "when": "The hub has no firewall or no FQDN filtering."
+        }
+      ],
+      "links": [
+        {
+          "text": "Guide to Private Link and DNS in Azure Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/private-link-virtual-wan-dns-guide"
+        },
+        {
+          "text": "Virtual hub extension pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/private-link-virtual-wan-dns-virtual-hub-extension-pattern"
+        },
+        {
+          "text": "Secure traffic destined to private endpoints in Azure Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/firewall-manager/private-link-inspection-secure-virtual-hub"
+        }
+      ],
+      "guide": "dns"
+    },
+    "r_vwan_extension_resolver": {
+      "type": "result",
+      "title": "Virtual WAN: resolver in a shared-services spoke, spokes point at its inbound endpoint",
+      "summary": "Deploy the DNS Private Resolver in a spoke connected to the virtual hub. Link central privatelink zones to that spoke and set workload spokes' DNS servers to the inbound endpoint.",
+      "why": [
+        "The resolver must live in a virtual network, not in the virtual hub.",
+        "One link per zone and one resolution path for all spokes and on-premises."
+      ],
+      "tradeoffs": [
+        "All spokes depend on the shared-services spoke for DNS.",
+        "If a firewall with FQDN rules is added to the hub later, DNS proxy must be inserted in front."
+      ],
+      "watch": [
+        "Deploy one per hub region and list both inbound endpoints on on-premises forwarders.",
+        "The forwarding ruleset for corporate names links to the resolver's own network in this model."
+      ],
+      "alternatives": [
+        {
+          "name": "Distributed zone and ruleset links per spoke",
+          "when": "Spokes must resolve Azure names without depending on the shared spoke."
+        }
+      ],
+      "links": [
+        {
+          "text": "Guide to Private Link and DNS in Azure Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/private-link-virtual-wan-dns-guide"
+        },
+        {
+          "text": "Virtual hub extension pattern",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/private-link-virtual-wan-dns-virtual-hub-extension-pattern"
+        },
+        {
+          "text": "What is Azure DNS Private Resolver?",
+          "url": "https://learn.microsoft.com/en-us/azure/dns/dns-private-resolver-overview"
+        }
+      ],
+      "guide": "dns"
+    }
+  },
+  "sources": [
+    {
+      "text": "Private Link and DNS integration at scale",
+      "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/private-link-and-dns-integration-at-scale"
+    },
+    {
+      "text": "Private resolver architecture",
+      "url": "https://learn.microsoft.com/en-us/azure/dns/private-resolver-architecture"
+    },
+    {
+      "text": "Guide to Private Link and DNS in Azure Virtual WAN",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/guide/private-link-virtual-wan-dns-guide"
+    },
+    {
+      "text": "Azure private endpoint DNS configuration",
+      "url": "https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns"
+    },
+    {
+      "text": "Azure Firewall DNS settings",
+      "url": "https://learn.microsoft.com/en-us/azure/firewall/dns-settings"
+    }
+  ]
+}

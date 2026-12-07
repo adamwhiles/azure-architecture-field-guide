@@ -1,0 +1,510 @@
+{
+  "id": "network-topology",
+  "title": "Choose a network topology",
+  "category": "networking",
+  "summary": "Virtual WAN, a customer-managed hub-spoke network, a single virtual network or a mesh, and how many hubs.",
+  "intro": "Use this tree when you set up or review the connectivity design of an Azure estate. Know your regions, the number of sites that connect by VPN or SD-WAN, and any appliance or IPv6 requirement before you start.",
+  "assumptions": [
+    "Standard Virtual WAN is assumed. Basic Virtual WAN has no transit, no ExpressRoute and no firewall support.",
+    "A hub is a regional resource. Spokes should connect to a hub in their own region."
+  ],
+  "start": "q_hub_needed",
+  "nodes": {
+    "q_hub_needed": {
+      "type": "question",
+      "text": "Does the estate need shared hybrid connectivity, central inspection, or more than one virtual network?",
+      "help": "A hub pays for itself when several networks share gateways, a firewall or DNS services.",
+      "options": [
+        {
+          "label": "No, one isolated workload",
+          "next": "r_single_vnet"
+        },
+        {
+          "label": "Yes",
+          "next": "q_hub_blockers"
+        }
+      ]
+    },
+    "q_hub_blockers": {
+      "type": "question",
+      "text": "Must the hub carry IPv6, or host a firewall or appliance that is not available for Virtual WAN hubs?",
+      "help": "Virtual WAN hubs do not support IPv6 and accept only Azure Firewall, listed partner appliances and one SaaS firewall. Shared services such as DNS resolvers go in a spoke in either case.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_chs_regions"
+        },
+        {
+          "label": "No",
+          "next": "q_branches"
+        }
+      ]
+    },
+    "q_branches": {
+      "type": "question",
+      "text": "How many sites connect to Azure by VPN or SD-WAN?",
+      "help": "The Cloud Adoption Framework uses more than 30 branch sites as an indicator for Virtual WAN. A classic VPN gateway supports at most 100 tunnels.",
+      "options": [
+        {
+          "label": "More than about 30, or growing fast",
+          "next": "q_vwan_sdwan"
+        },
+        {
+          "label": "A handful",
+          "next": "q_transit"
+        },
+        {
+          "label": "None: ExpressRoute only",
+          "next": "q_transit"
+        }
+      ]
+    },
+    "q_transit": {
+      "type": "question",
+      "text": "Do you need any-to-any transit: ExpressRoute to VPN sites, user VPN to sites, or between more than two regions?",
+      "help": "Virtual WAN provides this transit without design work. In a hub virtual network you build it with Azure Route Server and user-defined routes.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_vwan_sdwan"
+        },
+        {
+          "label": "No",
+          "next": "q_ops"
+        }
+      ]
+    },
+    "q_ops": {
+      "type": "question",
+      "text": "Who runs the network, and how much routing control do they want?",
+      "options": [
+        {
+          "label": "Small team, prefer managed defaults",
+          "next": "q_vwan_sdwan"
+        },
+        {
+          "label": "Skilled team, wants full control",
+          "next": "q_chs_regions"
+        }
+      ]
+    },
+    "q_vwan_sdwan": {
+      "type": "question",
+      "text": "Do you need an SD-WAN appliance and a separate third-party firewall inside the same hub?",
+      "help": "A virtual hub holds one integrated appliance. An SD-WAN appliance and a separate third-party firewall or SaaS firewall in one hub is not supported.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_vwan_split"
+        },
+        {
+          "label": "No",
+          "next": "q_vwan_regions"
+        }
+      ]
+    },
+    "q_vwan_regions": {
+      "type": "question",
+      "text": "How many Azure regions host production or disaster recovery workloads?",
+      "options": [
+        {
+          "label": "One",
+          "next": "r_vwan_single"
+        },
+        {
+          "label": "Two or more",
+          "next": "r_vwan_multi"
+        }
+      ]
+    },
+    "q_chs_regions": {
+      "type": "question",
+      "text": "How many Azure regions host production or disaster recovery workloads?",
+      "options": [
+        {
+          "label": "One",
+          "next": "q_mesh"
+        },
+        {
+          "label": "Two",
+          "next": "r_chs_two"
+        },
+        {
+          "label": "More than two",
+          "next": "r_chs_many"
+        }
+      ]
+    },
+    "q_mesh": {
+      "type": "question",
+      "text": "Do groups of spokes exchange heavy traffic that policy does not require a firewall to inspect?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_chs_mesh"
+        },
+        {
+          "label": "No",
+          "next": "r_chs_single"
+        }
+      ]
+    },
+    "r_single_vnet": {
+      "type": "result",
+      "title": "Single virtual network, no hub",
+      "summary": "Keep the workload in one virtual network with subnets, network security groups and private endpoints. Add explicit outbound access, because new virtual networks default to private subnets.",
+      "why": [
+        "No shared connectivity or inspection is needed, so a hub adds cost without benefit.",
+        "Fastest to deliver and nothing central to operate."
+      ],
+      "tradeoffs": [
+        "A hub retrofit later means re-peering and possibly re-addressing.",
+        "Gateways, DNS and egress controls are repeated in every such network."
+      ],
+      "watch": [
+        "Take address space from a central plan even now, so the network can join a hub later without overlap.",
+        "Private subnets have no default outbound access: add a NAT gateway or another explicit method."
+      ],
+      "alternatives": [
+        {
+          "name": "Customer-managed hub-spoke",
+          "when": "A second workload or an on-premises connection appears."
+        },
+        {
+          "name": "Virtual WAN",
+          "when": "Many sites or regions will connect."
+        }
+      ],
+      "links": [
+        {
+          "text": "Default outbound access in Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/default-outbound-access"
+        },
+        {
+          "text": "Define an Azure network topology",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/define-an-azure-network-topology"
+        }
+      ],
+      "guide": "network-topology"
+    },
+    "r_vwan_single": {
+      "type": "result",
+      "title": "Virtual WAN Standard, one hub in the workload region",
+      "summary": "Deploy a Standard Virtual WAN with one virtual hub sized at /23 or larger (/22 with Azure Firewall). Put DNS resolvers, Bastion and other shared services in a spoke.",
+      "why": [
+        "Built-in transit between virtual networks, VPN, ExpressRoute and user VPN with no route design.",
+        "Scales to very large numbers of site connections and suits a small network team.",
+        "Routing intent gives a declarative path through a firewall when you need inspection."
+      ],
+      "tradeoffs": [
+        "The hub is a black box: fewer routing controls and no resources of your own inside it.",
+        "Hub charges apply for deployment hours, scale units, connections and data processed."
+      ],
+      "watch": [
+        "Hub address space cannot be changed after creation.",
+        "A single hub is a single regional dependency: reserve address space and a plan for a second hub.",
+        "No IPv6 in the hub, and no NAT gateway for a hub firewall."
+      ],
+      "alternatives": [
+        {
+          "name": "Customer-managed hub-spoke",
+          "when": "You need IPv6, an unsupported appliance or full route control."
+        },
+        {
+          "name": "Virtual WAN with a hub per region",
+          "when": "A second region starts to host production or disaster recovery workloads."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Azure Virtual WAN?",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about"
+        },
+        {
+          "text": "Hub-spoke network topology with Azure Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke-virtual-wan-architecture"
+        },
+        {
+          "text": "About virtual hub settings",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/hub-settings"
+        }
+      ],
+      "guide": "network-topology"
+    },
+    "r_vwan_multi": {
+      "type": "result",
+      "title": "Virtual WAN Standard, one hub per region",
+      "summary": "Deploy a virtual hub in every region that hosts production or disaster recovery workloads, each with its own gateways and firewall, and connect each spoke to the hub in its own region.",
+      "why": [
+        "Hubs in a Standard Virtual WAN are meshed automatically over the Microsoft backbone.",
+        "Each region keeps hybrid connectivity and inspection if another region's hub is unavailable.",
+        "More than two regions that need transit is where the Cloud Adoption Framework recommends Virtual WAN."
+      ],
+      "tradeoffs": [
+        "Every hub carries its own hub, gateway and firewall charges.",
+        "Inspection between hubs needs routing intent on every hub, which removes custom route tables."
+      ],
+      "watch": [
+        "A default route is never propagated between hubs: plan internet egress per hub.",
+        "Share one Firewall Policy across hubs so regions do not drift.",
+        "Terminate ExpressRoute circuits from different peering locations on different hubs."
+      ],
+      "alternatives": [
+        {
+          "name": "Customer-managed hubs with global peering",
+          "when": "Two regions, a skilled team and a need for controls Virtual WAN lacks."
+        },
+        {
+          "name": "A second hub in the same region",
+          "when": "You need protection against a hub gateway failure inside one region."
+        }
+      ],
+      "links": [
+        {
+          "text": "What is Azure Virtual WAN?",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about"
+        },
+        {
+          "text": "Routing intent and routing policies",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies"
+        },
+        {
+          "text": "Virtual WAN disaster recovery design",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/disaster-recovery-design"
+        }
+      ],
+      "guide": "network-topology"
+    },
+    "r_vwan_split": {
+      "type": "result",
+      "title": "Virtual WAN with the two appliances separated",
+      "summary": "Use Virtual WAN, but do not plan both appliances in one hub. Keep the SD-WAN appliance in the hub with Azure Firewall beside it, or put one of the two third-party appliances in a spoke or a second hub.",
+      "why": [
+        "Virtual WAN still fits the branch and transit requirements.",
+        "Azure Firewall can coexist with an integrated appliance in the same hub, so it is the simplest partner for an SD-WAN appliance.",
+        "A dual-role SD-WAN and firewall appliance from one vendor is supported where the vendor offers it."
+      ],
+      "tradeoffs": [
+        "An appliance in a spoke is yours to make highly available, scale and upgrade.",
+        "A second hub adds cost and inter-hub routing."
+      ],
+      "watch": [
+        "An appliance in a spoke peers with the hub by BGP (up to 8 peers per hub) or uses static routes.",
+        "In a secured hub, BGP peering with a spoke appliance needs routing intent.",
+        "Check the current partner list: onboarding of new partners is closed."
+      ],
+      "alternatives": [
+        {
+          "name": "Customer-managed hub-spoke",
+          "when": "You want both third-party appliances side by side in one hub network."
+        },
+        {
+          "name": "Azure Firewall Premium in the hub",
+          "when": "Its features meet the inspection requirement, which removes the conflict."
+        }
+      ],
+      "links": [
+        {
+          "text": "About NVAs in a Virtual WAN hub",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/about-nva-hub"
+        },
+        {
+          "text": "BGP peering with a virtual hub",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/scenario-bgp-peering-hub"
+        },
+        {
+          "text": "Routing intent and routing policies",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/how-to-routing-policies"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_chs_single": {
+      "type": "result",
+      "title": "Customer-managed hub-spoke, one regional hub",
+      "summary": "Build a hub virtual network with zone-redundant gateways and a firewall, peer spokes to it, and force traffic through the firewall with user-defined routes.",
+      "why": [
+        "Full control of routing and appliances, including IPv6 and any firewall product.",
+        "Shared services, Bastion and DNS resolvers can sit in the hub.",
+        "Matches the Cloud Adoption Framework criteria for the traditional topology: few regions, few tunnels, full control."
+      ],
+      "tradeoffs": [
+        "You design and maintain route tables, transit and high availability.",
+        "Transit between ExpressRoute and VPN needs Azure Route Server."
+      ],
+      "watch": [
+        "No network security groups or default-route UDR on GatewaySubnet.",
+        "Prefixes advertised from Azure to ExpressRoute are capped at 1,000: plan summarization.",
+        "Use Azure Virtual Network Manager for peerings, route tables and address management as spokes grow."
+      ],
+      "alternatives": [
+        {
+          "name": "Virtual WAN",
+          "when": "Sites or regions multiply, or the team wants less routing work."
+        },
+        {
+          "name": "Hub-spoke with a mesh between selected spokes",
+          "when": "Some spokes exchange heavy traffic that does not need inspection."
+        }
+      ],
+      "links": [
+        {
+          "text": "Hub-spoke network topology in Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke"
+        },
+        {
+          "text": "Traditional Azure networking topology",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/traditional-azure-networking-topology"
+        },
+        {
+          "text": "What is Azure Route Server?",
+          "url": "https://learn.microsoft.com/en-us/azure/route-server/overview"
+        }
+      ],
+      "guide": "network-topology"
+    },
+    "r_chs_mesh": {
+      "type": "result",
+      "title": "Hub-spoke with an AVNM connected group for selected spokes",
+      "summary": "Keep the hub for hybrid connectivity and egress, and use an Azure Virtual Network Manager connectivity configuration with direct connectivity so chosen spokes reach each other without a hub hop.",
+      "why": [
+        "Removes firewall latency and data processing cost from high-volume spoke-to-spoke flows.",
+        "Group membership can follow Azure Policy, so new spokes join without manual peering."
+      ],
+      "tradeoffs": [
+        "Traffic inside the group is not inspected by the hub firewall. Segmentation relies on network security groups and security admin rules.",
+        "Another service to deploy and govern."
+      ],
+      "watch": [
+        "A connected group has a default limit of 250 virtual networks, and a network can be in two groups.",
+        "Configurations take effect only after they are deployed to each region.",
+        "The option to delete existing peerings removes peerings that the configuration does not define."
+      ],
+      "alternatives": [
+        {
+          "name": "Plain hub-spoke",
+          "when": "Policy requires inspection of all spoke-to-spoke traffic."
+        },
+        {
+          "name": "Direct peering between two spokes",
+          "when": "Only one or two pairs need it."
+        }
+      ],
+      "links": [
+        {
+          "text": "Connectivity configuration in Azure Virtual Network Manager",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-connectivity-configuration"
+        },
+        {
+          "text": "Azure Virtual Network Manager limitations",
+          "url": "https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-limitations"
+        },
+        {
+          "text": "Hub-spoke network topology in Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke"
+        }
+      ],
+      "guide": "network-topology"
+    },
+    "r_chs_two": {
+      "type": "result",
+      "title": "Customer-managed hub-spoke, one hub per region with global peering",
+      "summary": "Deploy a hub in each of the two regions, each with its own gateways and firewall, connect the hubs with global peering, and connect spokes only to the hub in their region.",
+      "why": [
+        "Each region keeps connectivity and inspection if the other hub fails.",
+        "Two hubs are still manageable with hand-built or AVNM-managed routes."
+      ],
+      "tradeoffs": [
+        "Cross-region routes between spokes are yours to maintain on both firewalls.",
+        "Two sets of gateways and firewalls."
+      ],
+      "watch": [
+        "ExpressRoute FastPath does not work across global peering.",
+        "Share one Firewall Policy between the hubs.",
+        "Connect circuits from different peering locations to each hub's gateway."
+      ],
+      "alternatives": [
+        {
+          "name": "Virtual WAN with a hub per region",
+          "when": "A third region is likely or the team wants automatic hub-to-hub routing."
+        }
+      ],
+      "links": [
+        {
+          "text": "Hub-spoke network topology in Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke"
+        },
+        {
+          "text": "Traditional Azure networking topology",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/traditional-azure-networking-topology"
+        }
+      ],
+      "guide": "network-topology"
+    },
+    "r_chs_many": {
+      "type": "result",
+      "title": "Customer-managed hubs in each region, after a hard look at Virtual WAN",
+      "summary": "With more than two regions, Microsoft recommends Virtual WAN for transit. If the blocker that keeps you on customer-managed hubs is real, deploy a hub per region and automate routing between them.",
+      "why": [
+        "A hard requirement (IPv6, an unsupported appliance) rules out Virtual WAN hubs today.",
+        "One hub per region preserves regional independence."
+      ],
+      "tradeoffs": [
+        "Routing between many hubs is complex and grows with each region.",
+        "High operational load and a larger blast radius for routing mistakes."
+      ],
+      "watch": [
+        "Recheck the blocker regularly: an appliance in a spoke of a Virtual WAN hub may satisfy it.",
+        "Use Azure Virtual Network Manager routing configurations to keep route tables consistent.",
+        "Hub-to-hub transit over shared ExpressRoute circuits hairpins at the Microsoft edge and is limited by gateway size."
+      ],
+      "alternatives": [
+        {
+          "name": "Virtual WAN with the special appliance in a spoke",
+          "when": "The blocker is an appliance, not IPv6."
+        },
+        {
+          "name": "Virtual WAN for most regions plus a separate hub-spoke island",
+          "when": "Only a few workloads need the unsupported capability."
+        }
+      ],
+      "links": [
+        {
+          "text": "Define an Azure network topology",
+          "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/define-an-azure-network-topology"
+        },
+        {
+          "text": "Hub-spoke network topology in Azure",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke"
+        },
+        {
+          "text": "Hub-spoke network topology with Azure Virtual WAN",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke-virtual-wan-architecture"
+        }
+      ],
+      "guide": "network-topology"
+    }
+  },
+  "sources": [
+    {
+      "text": "Define an Azure network topology",
+      "url": "https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/define-an-azure-network-topology"
+    },
+    {
+      "text": "Hub-spoke network topology in Azure",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke"
+    },
+    {
+      "text": "Hub-spoke network topology with Azure Virtual WAN",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/networking/architecture/hub-spoke-virtual-wan-architecture"
+    },
+    {
+      "text": "What is Azure Virtual WAN?",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-wan/virtual-wan-about"
+    },
+    {
+      "text": "Connectivity configuration in Azure Virtual Network Manager",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-network-manager/concept-connectivity-configuration"
+    }
+  ]
+}

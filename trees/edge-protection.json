@@ -1,0 +1,563 @@
+{
+  "id": "edge-protection",
+  "title": "Choose edge protection for an internet-facing application",
+  "category": "security",
+  "summary": "Where the web application firewall, DDoS protection and first hop belong: Front Door, Application Gateway, both, a central firewall, or API Management behind an edge WAF.",
+  "intro": "Use this tree for one internet-facing application. It starts with protocol and any mandate about the first hop, then audience and origin type. Know whether an ingress mandate exists and which origins can accept a Private Link connection from Front Door.",
+  "assumptions": [
+    "Free DDoS infrastructure protection is always on. The tree decides what to add.",
+    "Web application firewall policies run in prevention mode after a tuning period.",
+    "Private or internal-only applications use the load balancer selection tree instead."
+  ],
+  "start": "q_protocol",
+  "nodes": {
+    "q_protocol": {
+      "type": "question",
+      "text": "Is the internet-facing traffic HTTP or HTTPS?",
+      "help": "A web application firewall only inspects HTTP. Other protocols are protected by network controls and DDoS protection.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_mandate"
+        },
+        {
+          "label": "No, other TCP or UDP",
+          "next": "q_l4_ddos"
+        }
+      ]
+    },
+    "q_l4_ddos": {
+      "type": "question",
+      "text": "For the public IP addresses involved, do you need DDoS rapid response support, cost protection, or coverage of many addresses?",
+      "help": "DDoS Network Protection is a plan priced for a block of 100 public IP addresses and can be shared across subscriptions in a tenant. DDoS IP Protection is priced per protected IP address.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_l4_ddos_network"
+        },
+        {
+          "label": "No, a few addresses and no extras",
+          "next": "r_l4_ddos_ip"
+        }
+      ]
+    },
+    "q_mandate": {
+      "type": "question",
+      "text": "Is there a mandate that all internet ingress passes through a firewall or perimeter you operate?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_mandate_edge"
+        },
+        {
+          "label": "No",
+          "next": "q_audience"
+        }
+      ]
+    },
+    "q_mandate_edge": {
+      "type": "question",
+      "text": "Does the mandate allow a Microsoft edge WAF in front of your firewall?",
+      "help": "A Front Door Private Link origin goes from the Microsoft edge straight to the origin and does not cross your firewall. If that path is not acceptable, the firewall's public IP becomes the Front Door origin, or Front Door is not used.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_fd_fw_agw"
+        },
+        {
+          "label": "No, your firewall must be the first hop",
+          "next": "r_fw_dnat_agw"
+        }
+      ]
+    },
+    "q_audience": {
+      "type": "question",
+      "text": "Is the audience global or multi-region, or should attacks be absorbed at the edge before they reach your region?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_origin_private"
+        },
+        {
+          "label": "No, regional audience and one region",
+          "next": "q_ddos_scale"
+        }
+      ]
+    },
+    "q_origin_private": {
+      "type": "question",
+      "text": "Can the origin be reached by a Front Door Private Link origin?",
+      "help": "Supported origin types include App Service and Functions, Container Apps, internal load balancers, API Management, Application Gateway and Blob Storage. Origins outside Azure cannot use it.",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "q_api"
+        },
+        {
+          "label": "No, the origin must stay public",
+          "next": "r_fd_public_origin_lock"
+        }
+      ]
+    },
+    "q_api": {
+      "type": "question",
+      "text": "Is the workload mainly APIs that need per-consumer authentication, quotas and request policies?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_fd_apim"
+        },
+        {
+          "label": "No",
+          "next": "q_in_vnet_l7"
+        }
+      ]
+    },
+    "q_in_vnet_l7": {
+      "type": "question",
+      "text": "Do you need layer 7 control inside the virtual network: path routing to private backends, a per-site WAF owned by the application team, or a second ingress path?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_fd_agw_both"
+        },
+        {
+          "label": "No",
+          "next": "r_fd_premium_pl"
+        }
+      ]
+    },
+    "q_ddos_scale": {
+      "type": "question",
+      "text": "Do you need DDoS rapid response support, cost protection, or coverage of many public IP addresses?",
+      "options": [
+        {
+          "label": "Yes",
+          "next": "r_agw_waf_ddos_network"
+        },
+        {
+          "label": "No, a few addresses and no extras",
+          "next": "r_agw_waf_ddos_ip"
+        }
+      ]
+    },
+    "r_l4_ddos_network": {
+      "type": "result",
+      "title": "Azure Firewall DNAT or public Standard Load Balancer, with DDoS Network Protection",
+      "summary": "Publish non-HTTP services through Azure Firewall destination NAT rules or a public Standard Load Balancer with tight network security group rules, and attach a DDoS Network Protection plan to the virtual networks that hold the public IP addresses.",
+      "why": [
+        "Non-HTTP protocols cannot use a web application firewall, so exposure is controlled at layers 3 and 4.",
+        "Network Protection adds rapid response support, cost protection and a WAF discount, and one plan covers a block of public IP addresses across subscriptions in the tenant."
+      ],
+      "tradeoffs": [
+        "A fixed plan fee that is poor value for a handful of addresses.",
+        "Firewall destination NAT also source-NATs, so backends do not see the client address."
+      ],
+      "watch": [
+        "Share one plan across the tenant instead of buying several.",
+        "Virtual WAN hubs and multitenant PaaS public endpoints are not covered by a DDoS plan.",
+        "Add TLS and strong authentication at the application, since nothing inspects the payload."
+      ],
+      "alternatives": [
+        {
+          "name": "DDoS IP Protection",
+          "when": "Only a few public IP addresses need protection and rapid response and cost protection are not required."
+        },
+        {
+          "name": "Application Gateway TCP/TLS proxy",
+          "when": "You want TLS termination on a shared gateway. The WAF does not inspect these listeners."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure DDoS Protection tier comparison",
+          "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison"
+        },
+        {
+          "text": "Azure DDoS Protection overview",
+          "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-overview"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_l4_ddos_ip": {
+      "type": "result",
+      "title": "Azure Firewall DNAT or public Standard Load Balancer, with DDoS IP Protection",
+      "summary": "Publish non-HTTP services through Azure Firewall destination NAT rules or a public Standard Load Balancer with tight network security group rules, and enable DDoS IP Protection on each exposed public IP address.",
+      "why": [
+        "Per-address pricing suits a small number of public endpoints.",
+        "Gives tuned mitigation and telemetry beyond the free infrastructure protection."
+      ],
+      "tradeoffs": [
+        "No rapid response support, cost protection or WAF discount.",
+        "Becomes more expensive than a plan as the number of addresses grows."
+      ],
+      "watch": [
+        "Recheck the choice when the number of public IP addresses grows.",
+        "Default infrastructure protection alone gives no telemetry or tuning for your traffic profile."
+      ],
+      "alternatives": [
+        {
+          "name": "DDoS Network Protection",
+          "when": "Address count grows or you need rapid response and cost protection."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure DDoS Protection tier comparison",
+          "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison"
+        }
+      ],
+      "guide": "network-security"
+    },
+    "r_fd_fw_agw": {
+      "type": "result",
+      "title": "Front Door Premium WAF, then your firewall, then a private Application Gateway",
+      "summary": "Front Door Premium terminates TLS and runs the WAF at the edge. Its origin is the firewall's public IP address, which forwards by destination NAT to an Application Gateway with a private frontend on the Network Isolated tier.",
+      "why": [
+        "Meets the mandate that ingress crosses your firewall while keeping an edge WAF and volumetric attack absorption.",
+        "Front Door adds the client IP in a forwarded header, which the firewall's source NAT would otherwise hide.",
+        "Microsoft's guidance suggests Front Door in front when a firewall precedes Application Gateway."
+      ],
+      "tradeoffs": [
+        "Three hops and two TLS terminations. More latency, more certificates and more places to troubleshoot.",
+        "The firewall sees only encrypted traffic unless it performs TLS inspection."
+      ],
+      "watch": [
+        "Restrict the firewall rule to the AzureFrontDoor.Backend service tag and check the X-Azure-FDID header on Application Gateway with a WAF custom rule.",
+        "Add DDoS Protection for the firewall's public IP address.",
+        "A regional WAF on the gateway is optional here. Decide who tunes each policy."
+      ],
+      "alternatives": [
+        {
+          "name": "Firewall first without Front Door",
+          "when": "No edge service is permitted."
+        },
+        {
+          "name": "Front Door Private Link origin",
+          "when": "The mandate is relaxed to accept the Front Door WAF as the inspection point."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall and Application Gateway for virtual networks",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway"
+        },
+        {
+          "text": "Secure traffic to Front Door origins",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/origin-security"
+        },
+        {
+          "text": "Private Application Gateway deployment",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fw_dnat_agw": {
+      "type": "result",
+      "title": "Central firewall DNAT to Application Gateway WAF_v2, with DDoS Network Protection",
+      "summary": "The firewall's public IP address is the entry point. A destination NAT rule forwards to an Application Gateway WAF_v2 with a private frontend on the Network Isolated tier, which runs the WAF in prevention mode.",
+      "why": [
+        "Your firewall is the first hop, as mandated.",
+        "Application Gateway provides the HTTP inspection that a layer 4 firewall rule does not.",
+        "The Network Isolated tier allows a default route to the firewall on the gateway subnet."
+      ],
+      "tradeoffs": [
+        "The firewall source-NATs, so the WAF sees the firewall address. Client IP rules, geo-filtering and rate limiting by client stop working.",
+        "No edge caching, and attacks reach your region before any filtering.",
+        "Multi-region needs Traffic Manager or another selector across firewall public addresses."
+      ],
+      "watch": [
+        "Protect the firewall public IP addresses with a DDoS plan.",
+        "Deployment tier cannot be changed after the gateway is created.",
+        "If a third-party appliance is the firewall, check whether it can insert a forwarded header as a reverse proxy."
+      ],
+      "alternatives": [
+        {
+          "name": "Front Door in front of the firewall",
+          "when": "An edge WAF becomes acceptable. It restores client IP visibility."
+        },
+        {
+          "name": "Application Gateway in front of the firewall",
+          "when": "The requirement is inspection between gateway and backends, not first-hop control."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Firewall and Application Gateway for virtual networks",
+          "url": "https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway"
+        },
+        {
+          "text": "Private Application Gateway deployment",
+          "url": "https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-private-deployment"
+        },
+        {
+          "text": "Azure DDoS Protection tier comparison",
+          "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fd_public_origin_lock": {
+      "type": "result",
+      "title": "Front Door Premium WAF with a locked public origin",
+      "summary": "Use Front Door Premium with managed rule sets and bot protection. Restrict the public origin to the AzureFrontDoor.Backend service tag and validate that the X-Azure-FDID header equals your profile ID.",
+      "why": [
+        "Edge WAF and attack absorption for origins that cannot use Private Link, including origins outside Azure.",
+        "The header check is required because the service tag covers every Front Door customer."
+      ],
+      "tradeoffs": [
+        "The origin keeps a public address, so the lockdown must be maintained and tested.",
+        "Origins outside Azure need their own equivalent of the address and header filter."
+      ],
+      "watch": [
+        "Add DDoS Protection for origin public IP addresses in your virtual networks.",
+        "Run the WAF in prevention mode after tuning. Detection mode only logs.",
+        "The origin certificate must be from a public certificate authority."
+      ],
+      "alternatives": [
+        {
+          "name": "Front Door Standard",
+          "when": "Custom WAF rules alone are enough."
+        },
+        {
+          "name": "Private Link origin",
+          "when": "The origin moves to a supported Azure service."
+        }
+      ],
+      "links": [
+        {
+          "text": "Secure traffic to Front Door origins",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/origin-security"
+        },
+        {
+          "text": "Azure Web Application Firewall on Azure Front Door",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/afds-overview"
+        },
+        {
+          "text": "Application (layer 7) DDoS protection",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/shared/application-ddos-protection"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fd_apim": {
+      "type": "result",
+      "title": "Front Door Premium WAF in front of API Management",
+      "summary": "Front Door Premium provides the edge WAF, bot protection and global routing. API Management, reached by a Private Link origin or locked to the Front Door profile, applies authentication, quotas and policies per consumer.",
+      "why": [
+        "A WAF blocks generic web attacks. API Management enforces who may call what and how often. APIs need both.",
+        "Front Door works in front of every API Management tier."
+      ],
+      "tradeoffs": [
+        "Two products to configure and pay for.",
+        "API Management is not a WAF and Front Door is not an API gateway. Neither replaces the other."
+      ],
+      "watch": [
+        "If not using Private Link, restrict API Management with the Front Door service tag and a check-header policy on X-Azure-FDID.",
+        "Multi-region API Management needs the Premium tier.",
+        "For generative AI backends, add the API Management AI gateway policies for token limits."
+      ],
+      "alternatives": [
+        {
+          "name": "Application Gateway WAF_v2 in front of API Management",
+          "when": "The API audience is regional or private, or the WAF must be inside your network."
+        }
+      ],
+      "links": [
+        {
+          "text": "Configure Front Door in front of Azure API Management",
+          "url": "https://learn.microsoft.com/en-us/azure/api-management/front-door-api-management"
+        },
+        {
+          "text": "Secure your origin with Private Link in Front Door Premium",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/private-link"
+        }
+      ],
+      "guide": "integration"
+    },
+    "r_fd_agw_both": {
+      "type": "result",
+      "title": "Front Door Premium WAF at the edge and Application Gateway WAF_v2 in the region",
+      "summary": "Front Door Premium handles global routing, the edge WAF and bot protection. Application Gateway WAF_v2 in each region does in-network routing and, where justified, a per-site WAF policy.",
+      "why": [
+        "Application Gateway gives path routing to private backends, server affinity and connection draining inside the virtual network.",
+        "A second WAF is justified by separate ownership or by an ingress path that bypasses Front Door."
+      ],
+      "tradeoffs": [
+        "Two WAF policies to tune and two sets of false positives.",
+        "Two TLS terminations and higher cost."
+      ],
+      "watch": [
+        "State the reason for the second WAF. If there is none, use the Standard_v2 SKU or run one policy in detection mode.",
+        "The regional WAF sees Front Door addresses as the source. Use the forwarded header for client-based rules.",
+        "Lock the gateway to your Front Door profile with a Private Link origin or the service tag plus header check."
+      ],
+      "alternatives": [
+        {
+          "name": "Front Door Premium with Private Link origins only",
+          "when": "Backends are PaaS or reachable through an internal load balancer and need no in-network routing."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Web Application Firewall on Azure Front Door",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/afds-overview"
+        },
+        {
+          "text": "Azure Web Application Firewall on Application Gateway",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview"
+        },
+        {
+          "text": "Secure your origin with Private Link in Front Door Premium",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/private-link"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_fd_premium_pl": {
+      "type": "result",
+      "title": "Front Door Premium with managed WAF rules and Private Link origins",
+      "summary": "Use Front Door Premium as the only public entry point, with the Default Rule Set and Bot Manager rule set in prevention mode, and connect to origins over Private Link with public access disabled.",
+      "why": [
+        "Attacks are filtered at the edge and the origin has no public endpoint to attack.",
+        "Managed rule sets, bot protection and Private Link origins are all Premium features, with no extra charge for Private Link traffic."
+      ],
+      "tradeoffs": [
+        "Dependence on a shared global service for all ingress.",
+        "Policy changes take minutes to propagate."
+      ],
+      "watch": [
+        "Configure Private Link origins in more than one region for redundancy.",
+        "Rate limiting and geo-filtering are custom rules you add.",
+        "Trusted synthetic traffic needs WAF exceptions, because the HTTP DDoS ruleset is evaluated before custom rules."
+      ],
+      "alternatives": [
+        {
+          "name": "Front Door Standard",
+          "when": "The origin can be public and custom rules are enough."
+        },
+        {
+          "name": "Application Gateway WAF_v2",
+          "when": "The audience is regional and the WAF must sit inside your network."
+        }
+      ],
+      "links": [
+        {
+          "text": "Secure your origin with Private Link in Front Door Premium",
+          "url": "https://learn.microsoft.com/en-us/azure/frontdoor/private-link"
+        },
+        {
+          "text": "Azure Web Application Firewall on Azure Front Door",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/afds-overview"
+        },
+        {
+          "text": "Web Application Firewall DRS rule groups and rules",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/waf-front-door-drs"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_agw_waf_ddos_network": {
+      "type": "result",
+      "title": "Application Gateway WAF_v2 with DDoS Network Protection",
+      "summary": "Use a zone-redundant Application Gateway WAF_v2 with the current Default Rule Set and Bot Manager rules in prevention mode, and attach a DDoS Network Protection plan to its virtual network.",
+      "why": [
+        "A regional audience does not need a global edge, and the WAF sits inside your network boundary.",
+        "Without an edge service, volumetric attacks reach the gateway's public IP address, so DDoS protection matters more.",
+        "Network Protection includes rapid response, cost protection and a WAF discount."
+      ],
+      "tradeoffs": [
+        "No edge caching or global failover.",
+        "The plan fee is fixed regardless of how few addresses you protect."
+      ],
+      "watch": [
+        "Set a non-zero autoscale minimum so the gateway can absorb a surge while scaling.",
+        "WAF policy can be scoped per gateway, per listener or per path. Start with one policy and add scopes only when needed.",
+        "One plan can cover virtual networks across subscriptions in the tenant."
+      ],
+      "alternatives": [
+        {
+          "name": "Front Door Premium in front",
+          "when": "You want attacks absorbed before they reach the region."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Web Application Firewall on Application Gateway",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview"
+        },
+        {
+          "text": "Azure DDoS Protection tier comparison",
+          "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison"
+        },
+        {
+          "text": "Application (layer 7) DDoS protection",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/shared/application-ddos-protection"
+        }
+      ],
+      "guide": "load-balancing"
+    },
+    "r_agw_waf_ddos_ip": {
+      "type": "result",
+      "title": "Application Gateway WAF_v2 with DDoS IP Protection",
+      "summary": "Use a zone-redundant Application Gateway WAF_v2 with managed rules in prevention mode, and enable DDoS IP Protection on the gateway's public IP address.",
+      "why": [
+        "Regional WAF inside your network with per-address DDoS protection sized for a small footprint.",
+        "Lower fixed cost than a Network Protection plan for a few addresses."
+      ],
+      "tradeoffs": [
+        "No rapid response support, cost protection or WAF discount.",
+        "No edge caching or global failover."
+      ],
+      "watch": [
+        "Recheck when the number of protected addresses grows.",
+        "Set a non-zero autoscale minimum for surge capacity."
+      ],
+      "alternatives": [
+        {
+          "name": "DDoS Network Protection",
+          "when": "More addresses, or you need rapid response and cost protection."
+        },
+        {
+          "name": "Front Door Premium in front",
+          "when": "You want edge absorption and a private origin."
+        }
+      ],
+      "links": [
+        {
+          "text": "Azure Web Application Firewall on Application Gateway",
+          "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview"
+        },
+        {
+          "text": "Azure DDoS Protection tier comparison",
+          "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison"
+        }
+      ],
+      "guide": "load-balancing"
+    }
+  },
+  "sources": [
+    {
+      "text": "Azure Firewall and Application Gateway for virtual networks",
+      "url": "https://learn.microsoft.com/en-us/azure/architecture/example-scenario/gateway/firewall-application-gateway"
+    },
+    {
+      "text": "Azure Web Application Firewall on Azure Front Door",
+      "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/afds/afds-overview"
+    },
+    {
+      "text": "Azure Web Application Firewall on Application Gateway",
+      "url": "https://learn.microsoft.com/en-us/azure/web-application-firewall/ag/ag-overview"
+    },
+    {
+      "text": "Azure DDoS Protection tier comparison",
+      "url": "https://learn.microsoft.com/en-us/azure/ddos-protection/ddos-protection-sku-comparison"
+    },
+    {
+      "text": "Secure traffic to Azure Front Door origins",
+      "url": "https://learn.microsoft.com/en-us/azure/frontdoor/origin-security"
+    }
+  ]
+}
